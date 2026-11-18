@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+
+# Local environment files contain secrets
+.env
+.env.*
+!.env.example
+!server/.env
+
+# Editor files
+.vscode/
+.idea/
+
