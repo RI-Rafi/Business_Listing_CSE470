@@ -1,0 +1,49 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { apiRequest } from '../../../api/http.js';
+
+export default function AuthPage({ onAuthenticated, register = false }) {
+  const [form, setForm] = useState({ fullName: '', email: '', password: '' });
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const result = await apiRequest(`/auth/${register ? 'register' : 'login'}`, {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      localStorage.setItem('local-listing-token', result.token);
+      onAuthenticated(result.user);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section className="auth-wrap">
+      <div className="auth-intro">
+        <p className="eyebrow">Your neighborhood, on the map</p>
+        <h1>{register ? 'Bring your business to your community.' : 'Welcome back to Local Listing.'}</h1>
+        <p>Sign in to manage your shop and share products with nearby customers.</p>
+      </div>
+      <form className="auth-card" onSubmit={handleSubmit}>
+        <div>
+          <p className="eyebrow">Business owner access</p>
+          <h2>{register ? 'Create your account' : 'Sign in'}</h2>
+        </div>
+        {register && <label>Full name<input autoComplete="name" required minLength="2" maxLength="120" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></label>}
+        <label>Email address<input type="email" autoComplete="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
+        <label>Password<input type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength="8" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /><small>Use at least 8 characters.</small></label>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="button auth-submit" disabled={submitting}>{submitting ? 'Please wait…' : register ? 'Create account' : 'Sign in to your listings'}</button>
+        <p className="auth-switch">{register ? 'Already have an account?' : 'New to Local Listing?'} <Link to={register ? '/login' : '/register'}>{register ? 'Sign in' : 'Create an account'}</Link></p>
+      </form>
+    </section>
+  );
+}

@@ -1,4 +1,4 @@
-# LocalLink — Business Listing Platform
+# Local Listing — Business Listing Platform
 
 A React, Express, and PostgreSQL starter for the CSE470 business-listing project. It supports the domain described in the functional requirements: customer and business accounts, virtual shops, product listings, service bookings, reviews, bookmarks, orders, notifications, and chat.
 
@@ -22,6 +22,8 @@ npm run dev
 ```
 
 Then open `http://localhost:5173`. The API runs at `http://localhost:5000`, and its database health endpoint is `http://localhost:5000/api/health`.
+
+Create an owner account at `/register`, then sign in to open `/listings`. The listings workspace lets you create a business page and add products to it.
 
 The supplied Neon connection is stored only in the ignored `server/.env`. For another machine, copy `server/.env.example` to `server/.env`, then set `DATABASE_URL` and a strong `JWT_SECRET`.
 
@@ -55,11 +57,13 @@ The supplied Neon connection is stored only in the ignored `server/.env`. For an
 ## API routes included
 
 - `GET /api/health` — confirms the API and database connection
+- `POST /api/auth/register` and `POST /api/auth/login` ? create an owner account or sign in
+- `GET /api/businesses/mine`, `POST /api/businesses`, and `POST /api/businesses/:id/products` ? manage your listings
 - `GET /api/businesses?search=Dhaka&limit=20&offset=0` — starter searchable business list
 
-Empty module directories mark the next implementation areas. Add each feature's route, controller, service, and repository only when that feature is developed.
+Some empty module directories mark future implementation areas for the remaining marketplace features.
 
 ## Security note
 
-Never commit `server/.env`. The demo seed password is deliberately not usable for authentication; create real users through an auth endpoint that hashes passwords with `bcryptjs`.
+Never commit `server/.env`. Owner accounts created through the registration form store passwords with `bcryptjs` hashing.
 

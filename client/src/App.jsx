@@ -1,16 +1,24 @@
-import { Link, Route, Routes } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { apiRequest } from './api/http.js';
 import HomePage from './features/home/pages/HomePage.jsx';
+import AuthPage from './features/auth/pages/AuthPage.jsx';
+import ListingsPage from './features/listings/pages/ListingsPage.jsx';
 import NotFoundPage from './features/home/pages/NotFoundPage.jsx';
+import BusinessDetailPage from './features/listings/pages/BusinessDetailPage.jsx';
 
-function Layout({ children }) {
+function Layout({ user, onSignOut, children }) {
   return (
     <div className="app-shell">
       <header className="site-header">
-        <Link className="brand" to="/">LocalLink</Link>
+        <Link className="brand" to={user ? '/businesses' : '/'} aria-label="Local Listing home">
+          <img src="/local-listing-logo.png" alt="" />
+          <span>Local Listing</span>
+        </Link>
         <nav aria-label="Main navigation">
-          <a href="#businesses">Businesses</a>
-          <a href="#services">Services</a>
-          <Link className="button button-small" to="/login">Sign in</Link>
+          <Link to={user ? '/businesses' : '/#businesses'}>Businesses</Link>
+          <Link to="/#services">Services</Link>
+          {user ? <><Link className="button button-small" to="/listings">My listings</Link><button className="nav-signout" onClick={onSignOut}>Sign out</button></> : <Link className="button button-small" to="/login">Sign in</Link>}
         </nav>
       </header>
       <main>{children}</main>
@@ -18,25 +26,46 @@ function Layout({ children }) {
   );
 }
 
+function ProtectedListings({ user, loading, directory = false }) {
+  if (loading) return <section className="page-section"><p>Loading your account…</p></section>;
+  return user ? <ListingsPage directory={directory} /> : <Navigate to="/login" replace state={{ from: directory ? '/businesses' : '/listings' }} />;
+}
+
 export default function App() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(Boolean(localStorage.getItem('local-listing-token')));
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!localStorage.getItem('local-listing-token')) return;
+    apiRequest('/auth/me')
+      .then(({ user: currentUser }) => setUser(currentUser))
+      .catch(() => localStorage.removeItem('local-listing-token'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function signOut() {
+    localStorage.removeItem('local-listing-token');
+    setUser(null);
+    navigate('/');
+  }
+
+  function authenticated(nextUser) {
+    setUser(nextUser);
+    navigate('/businesses', { replace: true });
+  }
+
   return (
-    <Layout>
+    <Layout user={user} onSignOut={signOut}>
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<PlaceholderPage title="Account sign in" />} />
+        <Route path="/login" element={<AuthPage onAuthenticated={authenticated} />} />
+        <Route path="/register" element={<AuthPage onAuthenticated={authenticated} register />} />
+        <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
+        <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
+        <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Layout>
   );
 }
-
-function PlaceholderPage({ title }) {
-  return (
-    <section className="page-section">
-      <p className="eyebrow">Starter route</p>
-      <h1>{title}</h1>
-      <p>This route is ready for the authentication feature.</p>
-    </section>
-  );
-}
-

@@ -3,7 +3,7 @@ import { query } from '../../config/database.js';
 export async function findBusinesses({ search = '', limit = 20, offset = 0 }) {
   const searchTerm = `%${search}%`;
   const result = await query(
-    `SELECT id, name, slug, description, category, city, address, cover_image_url,
+    `SELECT id, name, slug, description, category, city, address, logo_url, cover_image_url,
             is_verified, created_at
        FROM businesses
       WHERE ($1 = '%%' OR name ILIKE $1 OR category ILIKE $1 OR city ILIKE $1)

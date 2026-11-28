@@ -16,7 +16,7 @@ export default function HomePage() {
           </p>
           <div className="hero-actions">
             <a className="button" href="#businesses">Explore businesses</a>
-            <a className="text-link" href="#services">Find a service →</a>
+            <a className="text-link" href="#services">Find a service</a>
           </div>
         </div>
         <div className="hero-card" aria-label="Platform summary">
@@ -28,7 +28,7 @@ export default function HomePage() {
 
       <section className="feature-grid" id="businesses" aria-label="Platform features">
         {features.map((feature, index) => (
-          <article key={feature.title}>
+          <article key={feature.title} id={index === 1 ? 'services' : undefined}>
             <span className="feature-number">0{index + 1}</span>
             <h2>{feature.title}</h2>
             <p>{feature.copy}</p>
