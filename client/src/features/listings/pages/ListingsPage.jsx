@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../api/http.js';
 import { Link } from 'react-router-dom';
+import MarketInventory from '../../individual-listings/components/MarketInventory.jsx';
 
 const categoryOptions = ['Haircut', 'Groceries', 'Stationery', 'Hardware Store', 'Hotel', 'Drycleaning', 'Restaurant', 'Pharmacy', 'Electronics', 'Clothing', 'Bakery', 'Beauty Salon'];
 async function fetchAllBusinesses() {
@@ -25,7 +26,7 @@ function topCategories() {
   return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name]) => name);
 }
 
-export default function ListingsPage({ directory = false }) {
+export default function ListingsPage({ directory = false, user }) {
   const [business, setBusiness] = useState(null);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +43,8 @@ export default function ListingsPage({ directory = false }) {
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
   const [creatingBusiness, setCreatingBusiness] = useState(false);
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [profile, setProfile] = useState({ fullName: user?.fullName || '', phone: user?.phone || '', avatarUrl: user?.avatarUrl || '' });
   const businessesToShow = directory ? allBusinesses : myBusinesses;
 
   useEffect(() => {
@@ -67,6 +70,7 @@ export default function ListingsPage({ directory = false }) {
       setBusiness(created);
       setAllBusinesses((current) => [created, ...current]);
       setMyBusinesses((current) => [created, ...current]);
+      setCreatingBusiness(false);
       setNotice('Your business page is ready. Add your first item below.');
     } catch (requestError) { setError(requestError.message); }
   }
@@ -107,6 +111,22 @@ export default function ListingsPage({ directory = false }) {
     } catch (requestError) { setError(requestError.message); }
   }
 
+  async function saveProfile(event) {
+    event.preventDefault();
+    try {
+      const { user: updated } = await apiRequest('/auth/me', { method: 'PUT', body: JSON.stringify(profile) });
+      setProfile({ fullName: updated.fullName, phone: updated.phone || '', avatarUrl: updated.avatarUrl || '' });
+      setProfileEditing(false);
+      setNotice('Profile updated.');
+    } catch (requestError) { setError(requestError.message); }
+  }
+
+  function startCreateBusiness() {
+    setBusinessForm({ name: '', category: '', city: '', address: '', description: '', photo: '' });
+    setCreatingBusiness(true);
+    window.setTimeout(() => document.getElementById('create-business-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0);
+  }
+
   if (loading) return <section className="page-section"><p>Loading your listings…</p></section>;
 
   return (
@@ -118,11 +138,16 @@ export default function ListingsPage({ directory = false }) {
       </div>
       {error && <p className="form-error page-message" role="alert">{error}</p>}
       {notice && <p className="form-success page-message" role="status">{notice}</p>}
-      <section className="directory-list"><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={(event) => { event.preventDefault(); setSearch(searchText.trim()); }}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}{!directory && <button className="button" onClick={() => { setBusinessForm({ name: '', category: '', city: '', address: '', description: '' }); setCreatingBusiness(true); }}>Create business</button>}<div className="directory-grid">{businessesToShow.filter((item) => !directory || !search || [item.name, item.category, item.city].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((item) => <article className="directory-card" key={item.id}>{item.logo_url && <img src={item.logo_url} alt={`${item.name} business`} />}<p className="eyebrow">{item.category} · {item.city}</p><h3>{item.name}</h3><p>{item.description}</p>{directory ? <Link className="button button-small" to={`/businesses/${item.id}`}>View virtual shop</Link> : <><button className="category-tab" onClick={() => viewShop(item.id)}>View virtual shop</button>{shopProducts[item.id] && <ul className="shop-items">{shopProducts[item.id].map((product) => <li key={product.id}><strong>{product.name}</strong><span>৳{Number(product.price).toLocaleString('en-BD')}</span><small>{product.description}</small></li>)}</ul>}<div><button className="category-tab" onClick={() => { setBusiness(item); setBusinessForm({ ...item, photo: item.logo_url || '' }); setEditing(true); }}>Edit profile</button> <button className="category-tab" onClick={() => removeBusiness(item.id)}>Remove</button></div></>}</article>)}</div></section>
+      {!directory && <section className="owner-profile">
+        <div className="owner-profile-info">{profile.avatarUrl ? <img src={profile.avatarUrl} alt="Profile" /> : <span className="owner-profile-placeholder">{profile.fullName.slice(0, 1).toUpperCase()}</span>}<div><p className="eyebrow">Owner details</p><h2>{profile.fullName || user?.email}</h2><p>{user?.email}</p><p>{profile.phone || 'Phone number not added'}</p></div></div>
+        <div className="owner-profile-actions"><button className="button button-small" onClick={() => setProfileEditing((value) => !value)}>Edit profile</button><button className="button button-small" onClick={startCreateBusiness}>Create Business</button></div>
+        {profileEditing && <form className="profile-edit-form" onSubmit={saveProfile}><label>Full name<input required minLength="2" value={profile.fullName} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} /></label><label>Phone number<input type="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></label><label>Profile photo URL<input type="url" value={profile.avatarUrl} onChange={(e) => setProfile({ ...profile, avatarUrl: e.target.value })} /></label><button className="button button-small">Save profile</button></form>}
+      </section>}
+      <section className="directory-list" id={!directory ? 'owner-businesses' : undefined}><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={(event) => { event.preventDefault(); setSearch(searchText.trim()); }}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}<div className="directory-grid">{businessesToShow.filter((item) => !directory || !search || [item.name, item.category, item.city].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((item) => <article className="directory-card" key={item.id}>{item.logo_url && <img src={item.logo_url} alt={`${item.name} business`} />}<p className="eyebrow">{item.category} · {item.city}</p><h3>{item.name}</h3><p>{item.description}</p>{directory ? <Link className="button button-small" to={`/businesses/${item.id}`}>View virtual shop</Link> : <><button className="category-tab" onClick={() => viewShop(item.id)}>View virtual shop</button>{shopProducts[item.id] && <ul className="shop-items">{shopProducts[item.id].map((product) => <li key={product.id}><strong>{product.name}</strong><span>৳{Number(product.price).toLocaleString('en-BD')}</span><small>{product.description}</small></li>)}</ul>}<div><button className="category-tab" onClick={() => { setBusiness(item); setBusinessForm({ ...item, photo: item.logo_url || '' }); setEditing(true); }}>Edit profile</button> <button className="category-tab" onClick={() => removeBusiness(item.id)}>Remove</button></div></>}{item.category?.trim().toLowerCase()==='market'&&<MarketInventory businessId={item.id} isOwner={myBusinesses.some((owned)=>owned.id===item.id)}/>}</article>)}</div></section>
       {!directory && business && editing && <form className="listing-form business-form" onSubmit={saveBusiness}><h2>Edit business profile</h2><label>Business name<input required value={businessForm.name || ''} onChange={(e) => setBusinessForm({...businessForm,name:e.target.value})}/></label><label>Category<input required list="business-categories" value={businessForm.category || ''} onFocus={() => setPopularCategories(topCategories())} onBlur={() => rememberCategory(businessForm.category || '')} onChange={(e) => setBusinessForm({...businessForm,category:e.target.value})}/><datalist id="business-categories">{[...new Set([...categoryOptions,...popularCategories])].map(x=><option key={x} value={x}/>)}</datalist>{popularCategories.map((x)=><button type="button" className="category-tab" key={x} onClick={()=>setBusinessForm({...businessForm,category:x})}>{x}</button>)}</label><label>District<select required value={businessForm.city || ''} onChange={(e)=>setBusinessForm({...businessForm,city:e.target.value})}>{districts.map(x=><option key={x}>{x}</option>)}</select></label><label>Address<input value={businessForm.address || ''} onChange={(e)=>setBusinessForm({...businessForm,address:e.target.value})}/></label><label>About<textarea value={businessForm.description || ''} onChange={(e)=>setBusinessForm({...businessForm,description:e.target.value})}/></label><label>Business photo source<select value={photoMode} onChange={(e)=>setPhotoMode(e.target.value)}><option value="url">Image URL</option><option value="file">Upload image</option></select></label>{photoMode==='url'?<label>Photo URL<input value={businessForm.photo || ''} onChange={(e)=>setBusinessForm({...businessForm,photo:e.target.value})}/></label>:<label>Photo file<input type="file" accept="image/*" onChange={(e)=>setPhoto(e.target.files[0])}/></label>}<button className="button">Save changes</button><button type="button" className="category-tab" onClick={()=>setEditing(false)}>Cancel</button></form>}
       {!directory && (!business || creatingBusiness) ? (
-        <form className="listing-form business-form" onSubmit={createBusiness}>
-          <div><p className="eyebrow">First, your storefront</p><h2>Set up your business</h2></div>
+        <form id="create-business-section" className="listing-form business-form create-business-form" onSubmit={createBusiness}>
+          <div><p className="eyebrow">New storefront</p><h2>Create Business Page</h2></div>
           <label>Business name<input required minLength="2" maxLength="160" value={businessForm.name} onChange={(event) => setBusinessForm({ ...businessForm, name: event.target.value })} /></label>
           <label>Category<input required list="business-categories" placeholder="Choose or enter a category" maxLength="100" value={businessForm.category} onFocus={() => setPopularCategories(topCategories())} onBlur={() => rememberCategory(businessForm.category)} onChange={(event) => setBusinessForm({ ...businessForm, category: event.target.value })} /><datalist id="business-categories">{[...new Set([...categoryOptions, ...popularCategories])].map((category) => <option key={category} value={category} />)}</datalist>{popularCategories.map((category) => <button type="button" className="category-tab" key={category} onClick={() => setBusinessForm({ ...businessForm, category })}>{category}</button>)}</label>
           <label>District<select required value={businessForm.city} onChange={(event) => setBusinessForm({ ...businessForm, city: event.target.value })}><option value="">Select a district</option>{districts.map((district) => <option key={district} value={district}>{district}</option>)}</select></label>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
 
 export default function AuthPage({ onAuthenticated, register = false }) {
-  const [form, setForm] = useState({ fullName: '', email: '', password: '' });
+  const [form, setForm] = useState({ fullName: '', email: '', password: '', phone: '', avatarUrl: '' });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -38,6 +38,8 @@ export default function AuthPage({ onAuthenticated, register = false }) {
           <h2>{register ? 'Create your account' : 'Sign in'}</h2>
         </div>
         {register && <label>Full name<input autoComplete="name" required minLength="2" maxLength="120" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></label>}
+        {register && <label>Phone number<input type="tel" autoComplete="tel" maxLength="30" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>}
+        {register && <label>Profile photo URL<input type="url" value={form.avatarUrl} onChange={(event) => setForm({ ...form, avatarUrl: event.target.value })} /></label>}
         <label>Email address<input type="email" autoComplete="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
         <label>Password<input type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength="8" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /><small>Use at least 8 characters.</small></label>
         {error && <p className="form-error" role="alert">{error}</p>}

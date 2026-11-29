@@ -28,7 +28,7 @@ function Layout({ user, onSignOut, children }) {
 
 function ProtectedListings({ user, loading, directory = false }) {
   if (loading) return <section className="page-section"><p>Loading your account…</p></section>;
-  return user ? <ListingsPage directory={directory} /> : <Navigate to="/login" replace state={{ from: directory ? '/businesses' : '/listings' }} />;
+  return user ? <ListingsPage user={user} directory={directory} /> : <Navigate to="/login" replace state={{ from: directory ? '/businesses' : '/listings' }} />;
 }
 
 export default function App() {

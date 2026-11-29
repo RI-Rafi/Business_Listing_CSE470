@@ -1,5 +1,5 @@
 import { findBusinesses } from './business.repository.js';
-import { query } from '../../config/database.js';
+import { pool, query } from '../../config/database.js';
 import { randomUUID } from 'node:crypto';
 
 export async function listBusinesses(request, response, next) {
@@ -103,5 +103,62 @@ export async function createProduct(request, response, next) {
     );
     response.status(201).json({ product: result.rows[0] });
   } catch (error) { next(error); }
+}
+
+async function ownsBusiness(businessId, userId) {
+  const r = await query("SELECT id FROM businesses WHERE id=$1 AND owner_id=$2 AND LOWER(category)='market'", [businessId, userId]);
+  return r.rowCount > 0;
+}
+export async function listMarketItems(req, res, next) {
+  try {
+    const r = await query("SELECT p.id,p.name,p.description,p.price,p.stock_quantity,p.category,p.quantity_unit,p.currency FROM products p JOIN businesses b ON b.id=p.business_id WHERE b.id=$1 AND LOWER(b.category)='market' AND p.is_active=TRUE ORDER BY p.name", [req.params.businessId]);
+    res.json({ data: r.rows });
+  } catch (e) { next(e); }
+}
+export async function saveMarketItems(req, res, next) {
+  const rows = req.body.items;
+  if (!Array.isArray(rows) || !rows.length || rows.length > 200 || rows.some((i) => typeof i.name !== 'string' || !i.name.trim() || !Number.isFinite(Number(i.price)) || Number(i.price)<0 || !Number.isInteger(Number(i.quantity)) || Number(i.quantity)<1 || !['Dozen','KG','Per Item'].includes(i.unit))) return res.status(400).json({ message:'Check item names, prices, quantities, and units.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const own = await client.query("SELECT id FROM businesses WHERE id=$1 AND owner_id=$2 AND LOWER(category)='market' FOR UPDATE", [req.params.businessId, req.user.sub]);
+    if (!own.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({message:'Market business not found.'}); }
+    for (const item of rows) {
+      const found = await client.query('SELECT id FROM products WHERE business_id=$1 AND LOWER(name)=LOWER($2) LIMIT 1 FOR UPDATE', [req.params.businessId,item.name.trim()]);
+      if (found.rowCount) await client.query('UPDATE products SET price=$1,stock_quantity=stock_quantity+$2,quantity_unit=$3,currency=\'BDT\',updated_at=NOW() WHERE id=$4', [Number(item.price),Number(item.quantity),item.unit,found.rows[0].id]);
+      else await client.query('INSERT INTO products(business_id,name,slug,description,price,stock_quantity,category,quantity_unit,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8,\'BDT\')', [req.params.businessId,item.name.trim(),`${item.name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,120)||'item'}-${randomUUID().slice(0,8)}`,item.description||'',Number(item.price),Number(item.quantity),item.category||'Market',item.unit]);
+    }
+    await client.query('COMMIT');
+    const saved = await query('SELECT id,name,price,stock_quantity,quantity_unit,currency FROM products WHERE business_id=$1 AND is_active=TRUE ORDER BY name',[req.params.businessId]);
+    res.status(201).json({data:saved.rows});
+  } catch(e) { await client.query('ROLLBACK'); next(e); } finally { client.release(); }
+}
+export async function updateMarketItem(req,res,next) {
+  try { if (!(await ownsBusiness(req.params.businessId,req.user.sub))) return res.status(404).json({message:'Market business not found.'});
+    const {name,price,quantity,unit}=req.body;
+    if(typeof name!=='string'||!name.trim()||!Number.isFinite(Number(price))||Number(price)<0||!Number.isInteger(Number(quantity))||Number(quantity)<0||!['Dozen','KG','Per Item'].includes(unit)) return res.status(400).json({message:'Check item details.'});
+    const r=await query('UPDATE products SET name=$1,price=$2,stock_quantity=$3,quantity_unit=$4,updated_at=NOW() WHERE id=$5 AND business_id=$6 RETURNING id,name,price,stock_quantity,quantity_unit,currency',[name.trim(),Number(price),Number(quantity),unit,req.params.itemId,req.params.businessId]);
+    if(!r.rowCount)return res.status(404).json({message:'Item not found.'}); res.json({item:r.rows[0]});
+  } catch(e){next(e);}
+}
+export async function requestMarketItem(req,res,next) {
+  try { const quantity=Number(req.body.quantity); if(!Number.isInteger(quantity)||quantity<1)return res.status(400).json({message:'Choose a valid quantity.'});
+    const r=await query("INSERT INTO item_requests(product_id,customer_id,quantity) SELECT p.id,$1,$2 FROM products p JOIN businesses b ON b.id=p.business_id WHERE p.id=$3 AND b.id=$4 AND LOWER(b.category)='market' AND p.is_active AND p.stock_quantity >= $2 RETURNING id,quantity,status",[req.user.sub,quantity,req.params.itemId,req.params.businessId]);
+    if(!r.rowCount)return res.status(400).json({message:'That quantity is not currently available.'}); res.status(201).json({request:r.rows[0]});
+  }catch(e){next(e);}
+}
+export async function listMarketRequests(req,res,next) {
+  try {if(!(await ownsBusiness(req.params.businessId,req.user.sub)))return res.status(404).json({message:'Market business not found.'});
+    const r=await query('SELECT ir.id,ir.quantity,ir.status,ir.created_at,p.name FROM item_requests ir JOIN products p ON p.id=ir.product_id WHERE p.business_id=$1 ORDER BY ir.created_at DESC',[req.params.businessId]);res.json({data:r.rows});
+  }catch(e){next(e);}
+}
+export async function decideMarketRequest(req,res,next) {
+  const client=await pool.connect();
+  try {await client.query('BEGIN');const status=req.body.status;if(!['provided','rejected'].includes(status)){await client.query('ROLLBACK');return res.status(400).json({message:'Invalid request decision.'});}
+    const r=await client.query("SELECT ir.id,ir.quantity,ir.status,ir.product_id FROM item_requests ir JOIN products p ON p.id=ir.product_id JOIN businesses b ON b.id=p.business_id WHERE ir.id=$1 AND b.id=$2 AND b.owner_id=$3 AND LOWER(b.category)='market' FOR UPDATE OF ir,p",[req.params.requestId,req.params.businessId,req.user.sub]);
+    if(!r.rowCount||r.rows[0].status!=='pending'){await client.query('ROLLBACK');return res.status(404).json({message:'Pending request not found.'});}
+    if(status==='provided'){const stock=await client.query('UPDATE products SET stock_quantity=stock_quantity-$1,updated_at=NOW() WHERE id=$2 AND stock_quantity >= $1',[r.rows[0].quantity,r.rows[0].product_id]);if(!stock.rowCount){await client.query('ROLLBACK');return res.status(409).json({message:'Not enough stock remains to provide this request.'});}}
+    await client.query('UPDATE item_requests SET status=$1,updated_at=NOW() WHERE id=$2',[status,req.params.requestId]);await client.query('COMMIT');res.json({status});
+  }catch(e){await client.query('ROLLBACK');next(e);}finally{client.release();}
 }
 

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createBusiness, createProduct, deleteBusiness, getBusiness, listBusinesses, listMyBusinesses, listMyProducts, updateBusiness } from './business.controller.js';
+import { createBusiness, createProduct, decideMarketRequest, deleteBusiness, getBusiness, listBusinesses, listMarketItems, listMarketRequests, listMyBusinesses, listMyProducts, requestMarketItem, saveMarketItems, updateBusiness, updateMarketItem } from './business.controller.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 
@@ -22,6 +22,12 @@ router.put('/:businessId', requireAuth, updateBusiness);
 router.delete('/:businessId', requireAuth, deleteBusiness);
 router.get('/:businessId/products', listMyProducts);
 router.post('/:businessId/products', requireAuth, createProduct);
+router.get('/:businessId/market-items', listMarketItems);
+router.post('/:businessId/market-items/bulk', requireAuth, saveMarketItems);
+router.patch('/:businessId/market-items/:itemId', requireAuth, updateMarketItem);
+router.post('/:businessId/market-items/:itemId/requests', requireAuth, requestMarketItem);
+router.get('/:businessId/market-requests', requireAuth, listMarketRequests);
+router.patch('/:businessId/market-requests/:requestId', requireAuth, decideMarketRequest);
 
 export default router;
 

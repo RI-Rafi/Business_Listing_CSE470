@@ -16,23 +16,25 @@ const registerSchema = z.object({
     fullName: z.string().trim().min(2).max(120),
     email: z.string().trim().email().max(255),
     password: z.string().min(8).max(128),
+    phone: z.string().trim().max(30).optional().default(''),
+    avatarUrl: z.string().max(5_000_000).optional().default(''),
   }),
 });
 
 function issueSession(user) {
   const token = jwt.sign({ sub: user.id, role: user.role }, env.JWT_SECRET, { expiresIn: '7d' });
-  return { token, user: { id: user.id, fullName: user.full_name, email: user.email, role: user.role } };
+  return { token, user: { id: user.id, fullName: user.full_name, email: user.email, role: user.role, phone: user.phone || '', avatarUrl: user.avatar_url || '' } };
 }
 
 router.post('/register', validate(registerSchema), async (request, response, next) => {
   try {
-    const { fullName, email, password } = request.validated.body;
+    const { fullName, email, password, phone, avatarUrl } = request.validated.body;
     const passwordHash = await bcrypt.hash(password, 12);
     const result = await query(
-      `INSERT INTO users (full_name, email, password_hash, role)
-       VALUES ($1, LOWER($2), $3, 'owner')
-       RETURNING id, full_name, email, role`,
-      [fullName, email, passwordHash],
+      `INSERT INTO users (full_name, email, password_hash, role, phone, avatar_url)
+       VALUES ($1, LOWER($2), $3, 'owner', $4, $5)
+       RETURNING id, full_name, email, role, phone, avatar_url`,
+      [fullName, email, passwordHash, phone, avatarUrl || null],
     );
     response.status(201).json(issueSession(result.rows[0]));
   } catch (error) {
@@ -45,7 +47,7 @@ router.post('/login', validate(credentialsSchema), async (request, response, nex
   try {
     const { email, password } = request.validated.body;
     const result = await query(
-      'SELECT id, full_name, email, password_hash, role, is_active FROM users WHERE email = LOWER($1)',
+      'SELECT id, full_name, email, password_hash, role, is_active, phone, avatar_url FROM users WHERE email = LOWER($1)',
       [email],
     );
     const user = result.rows[0];
@@ -61,14 +63,26 @@ router.post('/login', validate(credentialsSchema), async (request, response, nex
 router.get('/me', requireAuth, async (request, response, next) => {
   try {
     const result = await query(
-      'SELECT id, full_name, email, role FROM users WHERE id = $1 AND is_active = TRUE',
+      'SELECT id, full_name, email, role, phone, avatar_url FROM users WHERE id = $1 AND is_active = TRUE',
       [request.user.sub],
     );
     if (!result.rowCount) return response.status(401).json({ message: 'Your account is no longer active.' });
-    response.json({ user: { id: result.rows[0].id, fullName: result.rows[0].full_name, email: result.rows[0].email, role: result.rows[0].role } });
+    response.json({ user: { id: result.rows[0].id, fullName: result.rows[0].full_name, email: result.rows[0].email, role: result.rows[0].role, phone: result.rows[0].phone, avatarUrl: result.rows[0].avatar_url } });
   } catch (error) {
     next(error);
   }
+});
+
+router.put('/me', requireAuth, async (request, response, next) => {
+  try {
+    const schema = z.object({ fullName: z.string().trim().min(2).max(120), phone: z.string().trim().max(30).optional().default(''), avatarUrl: z.string().max(5_000_000).optional().default('') });
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) return response.status(400).json({ message: 'Check your profile details.' });
+    const { fullName, phone, avatarUrl } = parsed.data;
+    const result = await query('UPDATE users SET full_name=$1, phone=$2, avatar_url=$3, updated_at=NOW() WHERE id=$4 RETURNING id, full_name, email, role, phone, avatar_url', [fullName, phone, avatarUrl || null, request.user.sub]);
+    const row = result.rows[0];
+    response.json({ user: { id: row.id, fullName: row.full_name, email: row.email, role: row.role, phone: row.phone, avatarUrl: row.avatar_url } });
+  } catch (error) { next(error); }
 });
 
 export default router;
