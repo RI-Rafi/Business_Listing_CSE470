@@ -123,6 +123,18 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
 .market-price-input span { color: var(--muted); }
 .market-suggestions { display: flex; flex-direction: column; left: 0; position: absolute; right: 0; top: 100%; z-index: 2; }
 .market-suggestions button { background: #f1f3f5; border: 0; color: #858d98; cursor: pointer; padding: .4rem; text-align: left; }
+.market-name-wrap { min-width: 0; }
+.market-suggestions { background: white; border: 1px solid var(--line); border-radius: 0 0 .5rem .5rem; box-shadow: 0 6px 14px rgba(20,40,70,.14); max-height: 150px; overflow: auto; }
+.market-quantity-input { flex-wrap: nowrap; min-width: 0; }
+.market-quantity-input input { flex: 0 0 38%; min-width: 48px; }
+.market-quantity-input select { flex: 1 1 auto; min-width: 86px; }
+.market-item-card { align-items: start; display: grid; gap: .9rem; grid-template-columns: minmax(0,1fr); }
+.market-item-card > div:first-child { min-width: 0; }
+.market-item-card > div:first-child h3 { overflow-wrap: anywhere; }
+.market-item-card > div:first-child p { white-space: nowrap; }
+.request-controls { align-items: center; display: grid; gap: .5rem; grid-template-columns: minmax(56px,1fr) auto; width: 100%; }
+.request-controls input { box-sizing: border-box; min-width: 0; padding: .55rem; width: 100%; }
+.request-controls .button { white-space: nowrap; }
 .market-modal-actions { display: flex; gap: .7rem; justify-content: center; padding-top: 1rem; }
 .market-scanner { background: #101820; border-radius: .6rem; max-height: 220px; width: 100%; }
 .market-edit-card { display: grid; gap: .8rem; max-width: 420px; }

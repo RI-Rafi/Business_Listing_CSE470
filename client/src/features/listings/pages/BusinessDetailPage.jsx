@@ -13,5 +13,6 @@ export default function BusinessDetailPage() {
   }, [businessId]);
   if (error) return <section className="page-section"><p>{error}</p><Link to="/businesses">Back to businesses</Link></section>;
   if (!business) return <section className="page-section"><p>Loading shop…</p></section>;
-  return <section className="shop-detail">{business.logo_url && <img src={business.logo_url} alt={business.name} />}<p className="eyebrow">{business.category}{business.city ? ` · ${business.city}` : ''}</p><h1>{business.name}</h1><p className="shop-description">{business.description || 'More about this business will be added soon.'}</p>{business.address && <p>{business.address}</p>}{business.category?.trim().toLowerCase()==='market'&&<MarketInventory businessId={business.id} isOwner={isOwner}/>}<Link className="text-link" to="/businesses">← Back to businesses</Link></section>;
+  const supportsIndividualItems = ['market', 'grocery', 'groceries'].includes(business.category?.trim().toLowerCase());
+  return <section className="shop-detail">{business.logo_url && <img src={business.logo_url} alt={business.name} />}<p className="eyebrow">{business.category}{business.city ? ` · ${business.city}` : ''}</p><h1>{business.name}</h1><p className="shop-description">{business.description || 'More about this business will be added soon.'}</p>{business.address && <p>{business.address}</p>}{supportsIndividualItems&&<MarketInventory businessId={business.id} isOwner={isOwner}/>}<Link className="text-link" to="/businesses">← Back to businesses</Link></section>;
 }
