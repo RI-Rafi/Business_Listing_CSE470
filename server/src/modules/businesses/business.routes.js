@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createBusiness, createProduct, decideMarketRequest, deleteBusiness, getBusiness, listBusinesses, listMarketItems, listMarketRequests, listMyBusinesses, listMyProducts, requestMarketItem, saveMarketItems, updateBusiness, updateMarketItem } from './business.controller.js';
+import { createBusiness, createProduct, decideMarketRequest, deleteBusiness, getBusiness, getFilterOptions, listBusinesses, listMarketItems, listMarketRequests, listMyBusinesses, listMyProducts, requestMarketItem, saveMarketItems, updateBusiness, updateMarketItem } from './business.controller.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 
@@ -9,6 +9,10 @@ const router = Router();
 const listSchema = z.object({
   query: z.object({
     search: z.string().trim().max(100).optional().default(''),
+    category: z.string().trim().max(100).optional().default(''),
+    area: z.string().trim().max(100).optional().default(''),
+    minPrice: z.coerce.number().min(0).optional(),
+    maxPrice: z.coerce.number().min(0).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional().default(20),
     offset: z.coerce.number().int().min(0).optional().default(0),
   }),
@@ -16,6 +20,7 @@ const listSchema = z.object({
 
 router.get('/', validate(listSchema), listBusinesses);
 router.get('/mine', requireAuth, listMyBusinesses);
+router.get('/filters', getFilterOptions); // must stay above '/:businessId'
 router.get('/:businessId', getBusiness);
 router.post('/', requireAuth, createBusiness);
 router.put('/:businessId', requireAuth, updateBusiness);
@@ -30,4 +35,3 @@ router.get('/:businessId/market-requests', requireAuth, listMarketRequests);
 router.patch('/:businessId/market-requests/:requestId', requireAuth, decideMarketRequest);
 
 export default router;
-

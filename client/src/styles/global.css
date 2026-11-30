@@ -197,3 +197,8 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
   .auth-intro h1 { font-size: clamp(2.6rem, 12vw, 4rem); }
   .business-form, .listing-columns { grid-template-columns: 1fr; }
 }
+
+/* Map and search page */
+.map-box { height: 460px; width: 100%; border-radius: 12px; margin: 16px 0; }
+.map-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.map-filters input, .map-filters select { padding: 8px; }

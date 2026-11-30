@@ -8,7 +8,6 @@ coverage/
 .env
 .env.*
 !.env.example
-!server/.env
 
 # Editor files
 .vscode/
