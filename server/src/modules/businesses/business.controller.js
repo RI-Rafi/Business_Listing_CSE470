@@ -1,6 +1,7 @@
 import { findBusinesses } from './business.repository.js';
 import { pool, query } from '../../config/database.js';
 import { randomUUID } from 'node:crypto';
+import { geocodeDhaka } from './geocode.js';
 
 export async function listBusinesses(request, response, next) {
   try {
@@ -9,6 +10,14 @@ export async function listBusinesses(request, response, next) {
   } catch (error) {
     next(error);
   }
+}
+
+export async function getFilterOptions(request, response, next) {
+  try {
+    const categories = await query(`SELECT DISTINCT category FROM businesses WHERE status='active' ORDER BY category`);
+    const areas = await query(`SELECT DISTINCT area FROM businesses WHERE status='active' AND area IS NOT NULL AND area <> '' ORDER BY area`);
+    response.json({ categories: categories.rows.map((r) => r.category), areas: areas.rows.map((r) => r.area) });
+  } catch (error) { next(error); }
 }
 
 export async function listMyBusinesses(request, response, next) {
@@ -23,7 +32,7 @@ export async function listMyBusinesses(request, response, next) {
 
 export async function getBusiness(request, response, next) {
   try {
-    const result = await query('SELECT id, name, description, category, city, address, logo_url FROM businesses WHERE id=$1 AND status=\'active\'', [request.params.businessId]);
+    const result = await query('SELECT id, name, description, category, city, area, address, logo_url FROM businesses WHERE id=$1 AND status=\'active\'', [request.params.businessId]);
     if (!result.rowCount) return response.status(404).json({ message: 'Business not found.' });
     response.json({ business: result.rows[0] });
   } catch (error) { next(error); }
@@ -37,11 +46,12 @@ export async function createBusiness(request, response, next) {
     }
     const slugBase = name.trim().toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 140) || 'business';
     const slug = `${slugBase}-${randomUUID().slice(0, 8)}`;
+    const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
-      `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active')
+      `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, area, latitude, longitude, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active')
        RETURNING id, name, description, category, city, address, logo_url`,
-      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null],
+      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null],
     );
     response.status(201).json({ business: result.rows[0] });
   } catch (error) { next(error); }
@@ -51,10 +61,12 @@ export async function updateBusiness(request, response, next) {
   try {
     const { name, category, description = '', city = '', address = '', photo = '' } = request.body;
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 160 || typeof category !== 'string' || !category.trim() || category.length > 100) return response.status(400).json({ message: 'Add a business name and category to continue.' });
+    const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
-      `UPDATE businesses SET name=$1, category=$2, description=$3, city=$4, address=$5, logo_url=$6, updated_at=NOW()
-       WHERE id=$7 AND owner_id=$8 RETURNING id, name, description, category, city, address, logo_url`,
-      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, request.params.businessId, request.user.sub],
+      `UPDATE businesses SET name=$1, category=$2, description=$3, city=$4, address=$5, logo_url=$6,
+              area=COALESCE($7, area), latitude=COALESCE($8, latitude), longitude=COALESCE($9, longitude), updated_at=NOW()
+       WHERE id=$10 AND owner_id=$11 RETURNING id, name, description, category, city, address, logo_url`,
+      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, request.params.businessId, request.user.sub],
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Business not found.' });
     response.json({ business: result.rows[0] });
@@ -161,4 +173,3 @@ export async function decideMarketRequest(req,res,next) {
     await client.query('UPDATE item_requests SET status=$1,updated_at=NOW() WHERE id=$2',[status,req.params.requestId]);await client.query('COMMIT');res.json({status});
   }catch(e){await client.query('ROLLBACK');next(e);}finally{client.release();}
 }
-

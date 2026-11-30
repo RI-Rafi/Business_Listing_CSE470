@@ -6,6 +6,7 @@ import AuthPage from './features/auth/pages/AuthPage.jsx';
 import ListingsPage from './features/listings/pages/ListingsPage.jsx';
 import NotFoundPage from './features/home/pages/NotFoundPage.jsx';
 import BusinessDetailPage from './features/listings/pages/BusinessDetailPage.jsx';
+import MapPage from './features/map-search/pages/MapPage.jsx';
 
 function Layout({ user, onSignOut, children }) {
   return (
@@ -17,6 +18,7 @@ function Layout({ user, onSignOut, children }) {
         </Link>
         <nav aria-label="Main navigation">
           <Link to={user ? '/businesses' : '/#businesses'}>Businesses</Link>
+          <Link to="/map">Map</Link>
           <Link to="/#services">Services</Link>
           {user ? <><Link className="button button-small" to="/listings">My listings</Link><button className="nav-signout" onClick={onSignOut}>Sign out</button></> : <Link className="button button-small" to="/login">Sign in</Link>}
         </nav>
@@ -64,6 +66,7 @@ export default function App() {
         <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
         <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
         <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
+        <Route path="/map" element={<MapPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Layout>

@@ -1,0 +1,4 @@
+BEGIN;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS area VARCHAR(100);
+CREATE INDEX IF NOT EXISTS idx_businesses_area ON businesses(area);
+COMMIT;
