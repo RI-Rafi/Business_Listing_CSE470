@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { apiRequest } from './api/http.js';
@@ -6,7 +7,16 @@ import AuthPage from './features/auth/pages/AuthPage.jsx';
 import ListingsPage from './features/listings/pages/ListingsPage.jsx';
 import NotFoundPage from './features/home/pages/NotFoundPage.jsx';
 import BusinessDetailPage from './features/listings/pages/BusinessDetailPage.jsx';
+
+
 import MapPage from './features/map-search/pages/MapPage.jsx';
+
+import BookmarksPage from './features/bookmarks/pages/BookmarksPage.jsx';
+import DealsPage from './features/deals/pages/DealsPage.jsx';
+import OwnerDealsPage from './features/deals/pages/OwnerDealsPage.jsx';
+
+import TrashPage from './features/notifications/pages/TrashPage.jsx';
+import NotificationBell from './features/notifications/components/NotificationBell.jsx';
 
 function Layout({ user, onSignOut, children }) {
   return (
@@ -20,7 +30,18 @@ function Layout({ user, onSignOut, children }) {
           <Link to={user ? '/businesses' : '/#businesses'}>Businesses</Link>
           <Link to="/map">Map</Link>
           <Link to="/#services">Services</Link>
-          {user ? <><Link className="button button-small" to="/listings">My listings</Link><button className="nav-signout" onClick={onSignOut}>Sign out</button></> : <Link className="button button-small" to="/login">Sign in</Link>}
+          {user ? (
+            <>
+              <Link to="/bookmarks">Bookmarks</Link>
+              <Link to="/deals">Deals</Link>
+              <Link to="/owner/deals">My deals</Link>
+              <Link className="button button-small" to="/listings">My listings</Link>
+              <NotificationBell user={user} />
+              <button className="nav-signout" onClick={onSignOut}>Sign out</button>
+            </>
+          ) : (
+            <Link className="button button-small" to="/login">Sign in</Link>
+          )}
         </nav>
       </header>
       <main>{children}</main>
@@ -31,6 +52,11 @@ function Layout({ user, onSignOut, children }) {
 function ProtectedListings({ user, loading, directory = false }) {
   if (loading) return <section className="page-section"><p>Loading your account…</p></section>;
   return user ? <ListingsPage user={user} directory={directory} /> : <Navigate to="/login" replace state={{ from: directory ? '/businesses' : '/listings' }} />;
+}
+
+function ProtectedFeature({ user, loading, children, from }) {
+  if (loading) return <section className="page-section"><p>Loading your account…</p></section>;
+  return user ? children : <Navigate to="/login" replace state={{ from }} />;
 }
 
 export default function App() {
@@ -66,7 +92,18 @@ export default function App() {
         <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
         <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
         <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
+
+        {/* SAF-1: Map Search */}
         <Route path="/map" element={<MapPage />} />
+
+        {/* MAL-1: Bookmarks and Deals */}
+        <Route path="/bookmarks" element={<ProtectedFeature user={user} loading={loading} from="/bookmarks"><BookmarksPage /></ProtectedFeature>} />
+        <Route path="/deals" element={<DealsPage />} />
+        <Route path="/owner/deals" element={<ProtectedFeature user={user} loading={loading} from="/owner/deals"><OwnerDealsPage /></ProtectedFeature>} />
+
+        {/* MAL-4: Notification Trash */}
+        <Route path="/notifications/trash" element={<ProtectedFeature user={user} loading={loading} from="/notifications/trash"><TrashPage /></ProtectedFeature>} />
+
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Layout>
