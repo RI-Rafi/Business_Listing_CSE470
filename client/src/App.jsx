@@ -34,7 +34,7 @@ function Layout({ user, onSignOut, children }) {
             <>
               <Link to="/bookmarks">Bookmarks</Link>
               <Link to="/deals">Deals</Link>
-              <Link to="/owner/deals">My deals</Link>
+              
               <Link className="button button-small" to="/listings">My listings</Link>
               <NotificationBell user={user} />
               <button className="nav-signout" onClick={onSignOut}>Sign out</button>
