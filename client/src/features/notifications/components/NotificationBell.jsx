@@ -23,7 +23,7 @@ export default function NotificationBell({ user }) {
   return (
     <div className="notification-bell-wrap">
       <button className="notification-bell" type="button" aria-label={`Notifications, ${count} unread`} onClick={() => setOpen((value) => !value)}>
-        Bell <span>{count}</span>
+        🔔 <span>{count}</span>
       </button>
       <NotificationPanel open={open} onClose={() => setOpen(false)} onChanged={loadCount} />
     </div>
