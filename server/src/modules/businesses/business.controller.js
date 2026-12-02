@@ -188,6 +188,36 @@ export async function createProduct(request, response, next) {
   } catch (error) { next(error); }
 }
 
+export async function updateProduct(request, response, next) {
+  try {
+    if (!(await ownedBusiness(request.params.businessId, request.user.sub))) {
+      return response.status(404).json({ message: 'Business not found.' });
+    }
+
+    const { name, description = '', price, stockQuantity = 0, category = '' } = request.body;
+    const parsedPrice = Number(price);
+    const parsedStock = Number(stockQuantity);
+    if (
+      typeof name !== 'string' || name.trim().length < 2 || name.length > 160 ||
+      !Number.isFinite(parsedPrice) || parsedPrice < 0 ||
+      !Number.isInteger(parsedStock) || parsedStock < 0 ||
+      typeof description !== 'string' || typeof category !== 'string'
+    ) {
+      return response.status(400).json({ message: 'Enter a valid item name, price, and whole-number quantity.' });
+    }
+
+    const result = await query(
+      `UPDATE products
+       SET name=$1, description=$2, price=$3, stock_quantity=$4, category=$5, updated_at=NOW()
+       WHERE id=$6 AND business_id=$7 AND is_active=TRUE
+       RETURNING id, name, description, price, stock_quantity, category, created_at`,
+      [name.trim(), description.slice(0, 2000), parsedPrice, parsedStock, category.slice(0, 100), request.params.productId, request.params.businessId],
+    );
+    if (!result.rowCount) return response.status(404).json({ message: 'Item not found.' });
+    response.json({ product: result.rows[0] });
+  } catch (error) { next(error); }
+}
+
 async function ownsBusiness(businessId, userId) {
     const r = await query("SELECT id FROM businesses WHERE id=$1 AND owner_id=$2 AND LOWER(category) IN ('market','grocery','groceries')", [businessId, userId]);
   return r.rowCount > 0;
