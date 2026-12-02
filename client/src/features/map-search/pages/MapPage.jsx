@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { apiRequest } from '../../../api/http.js';
+import { trackBusinessImpressions, trackShopClick } from '../../../api/analytics.js';
 
 const DHAKA_CENTER = [23.7806, 90.4075];
 const GEO_KEY = import.meta.env.VITE_GEOAPIFY_KEY;
@@ -36,6 +37,7 @@ export default function MapPage() {
     try {
       const { data } = await apiRequest(`/businesses?${params}`);
       setBusinesses(data);
+      trackBusinessImpressions(data.map((item) => item.id), 'map_page');
       setError('');
     } catch (e) { setError(e.message); }
   }
@@ -52,6 +54,7 @@ export default function MapPage() {
       const link = document.createElement('a');
       link.href = `/businesses/${b.id}`;
       link.textContent = 'View virtual shop';
+      link.addEventListener('click', () => trackShopClick(b.id, 'map_page'));
       box.append(title, document.createElement('br'), `${b.category} · ${b.area || b.city}`, document.createElement('br'), link);
       L.circleMarker([Number(b.latitude), Number(b.longitude)], { radius: 9, color: '#0a7d4f', fillOpacity: 0.8 })
         .bindPopup(box)
@@ -93,7 +96,7 @@ export default function MapPage() {
             <p className="eyebrow">{b.category} · {b.area || b.city}</p>
             <h3>{b.name}</h3>
             {b.min_price && <p>Price: ৳{Number(b.min_price)} – ৳{Number(b.max_price)}</p>}
-            <Link className="button button-small" to={`/businesses/${b.id}`}>View virtual shop</Link>
+            <Link className="button button-small" to={`/businesses/${b.id}`} state={{ source: 'map_page' }} onClick={() => trackShopClick(b.id, 'map_page')}>View virtual shop</Link>
           </article>
         ))}
       </div>

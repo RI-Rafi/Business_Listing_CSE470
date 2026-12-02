@@ -3,7 +3,7 @@ import { query } from '../../config/database.js';
 export async function findBusinesses({ search = '', category = '', area = '', minPrice, maxPrice, limit = 20, offset = 0 }) {
   const result = await query(
     `SELECT b.id, b.name, b.slug, b.description, b.category, b.city, b.area, b.address,
-            b.latitude, b.longitude, b.logo_url, b.cover_image_url, b.is_verified, b.created_at,
+            b.latitude, b.longitude, b.logo_url, b.cover_image_url, b.website_url, b.is_verified, b.created_at,
             MIN(p.price) AS min_price, MAX(p.price) AS max_price
        FROM businesses b
        LEFT JOIN products p ON p.business_id = b.id AND p.is_active = TRUE

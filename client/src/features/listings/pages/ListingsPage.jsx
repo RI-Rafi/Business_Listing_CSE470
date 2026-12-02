@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../../../api/http.js';
+import { trackBusinessImpressions, trackShopClick } from '../../../api/analytics.js';
 import { Link } from 'react-router-dom';
 
 const categoryOptions = ['Haircut', 'Groceries', 'Stationery', 'Hardware Store', 'Hotel', 'Drycleaning', 'Restaurant', 'Pharmacy', 'Electronics', 'Clothing', 'Bakery', 'Beauty Salon'];
@@ -30,7 +31,7 @@ export default function ListingsPage({ directory = false, user }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [businessForm, setBusinessForm] = useState({ name: '', category: '', city: '', address: '', description: '' });
+  const [businessForm, setBusinessForm] = useState({ name: '', category: '', city: '', address: '', description: '', websiteUrl: '' });
   const [popularCategories, setPopularCategories] = useState([]);
   const [allBusinesses, setAllBusinesses] = useState([]);
   const [myBusinesses, setMyBusinesses] = useState([]);
@@ -42,6 +43,18 @@ export default function ListingsPage({ directory = false, user }) {
   const [profileEditing, setProfileEditing] = useState(false);
   const [profile, setProfile] = useState({ fullName: user?.fullName || '', phone: user?.phone || '', avatarUrl: user?.avatarUrl || '' });
   const businessesToShow = directory ? allBusinesses : myBusinesses;
+  const visibleBusinesses = useMemo(
+    () =>
+      businessesToShow.filter(
+        (item) =>
+          !directory ||
+          !search ||
+          [item.name, item.category, item.city, item.area].some((value) =>
+            value?.toLowerCase().includes(search.toLowerCase()),
+          ),
+      ),
+    [businessesToShow, directory, search],
+  );
 
   useEffect(() => {
     Promise.all([apiRequest('/businesses/mine'), fetchAllBusinesses()])
@@ -54,6 +67,14 @@ export default function ListingsPage({ directory = false, user }) {
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!directory || loading || !visibleBusinesses.length) return;
+    trackBusinessImpressions(
+      visibleBusinesses.map((item) => item.id),
+      'businesses_page',
+    );
+  }, [directory, loading, visibleBusinesses]);
 
   async function createBusiness(event) {
     event.preventDefault();
@@ -100,7 +121,7 @@ export default function ListingsPage({ directory = false, user }) {
   }
 
   function startCreateBusiness() {
-    setBusinessForm({ name: '', category: '', city: '', address: '', description: '', photo: '' });
+    setBusinessForm({ name: '', category: '', city: '', address: '', description: '', photo: '', websiteUrl: '' });
     setCreatingBusiness(true);
     window.setTimeout(() => document.getElementById('create-business-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0);
   }
@@ -113,6 +134,11 @@ export default function ListingsPage({ directory = false, user }) {
         <p className="eyebrow">{directory ? 'Local directory' : 'Owner workspace'}</p>
         <h1>{directory ? 'Businesses' : 'My listings'}</h1>
         <p>{directory ? 'Discover local businesses and explore their virtual shops.' : 'Manage your business pages and product listings.'}</p>
+        {directory && (
+          <div className="directory-trending-callout">
+            <Link className="category-tab" to="/trending">Explore top trending virtual shops →</Link>
+          </div>
+        )}
       </div>
       {error && <p className="form-error page-message" role="alert">{error}</p>}
       {notice && <p className="form-success page-message" role="status">{notice}</p>}
@@ -121,8 +147,8 @@ export default function ListingsPage({ directory = false, user }) {
         <div className="owner-profile-actions"><button className="button button-small" onClick={() => setProfileEditing((value) => !value)}>Edit profile</button><button className="button button-small" onClick={startCreateBusiness}>Create Business</button></div>
         {profileEditing && <form className="profile-edit-form" onSubmit={saveProfile}><label>Full name<input required minLength="2" value={profile.fullName} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} /></label><label>Phone number<input type="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></label><label>Profile photo URL<input type="url" value={profile.avatarUrl} onChange={(e) => setProfile({ ...profile, avatarUrl: e.target.value })} /></label><button className="button button-small">Save profile</button></form>}
       </section>}
-      <section className="directory-list" id={!directory ? 'owner-businesses' : undefined}><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={(event) => { event.preventDefault(); setSearch(searchText.trim()); }}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}<div className="directory-grid">{businessesToShow.filter((item) => !directory || !search || [item.name, item.category, item.city].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((item) => <article className="directory-card" key={item.id}>{item.logo_url && <img src={item.logo_url} alt={`${item.name} business`} />}<p className="eyebrow">{item.category} · {item.city}</p><h3>{item.name}</h3><p>{item.description}</p>{directory ? <Link className="button button-small" to={`/businesses/${item.id}`}>View virtual shop</Link> : <><Link className="category-tab" to={`/businesses/${item.id}`}>View virtual shop</Link><div><button className="category-tab" onClick={() => { setBusiness(item); setBusinessForm({ ...item, photo: item.logo_url || '' }); setEditing(true); }}>Edit profile</button> <button className="category-tab" onClick={() => removeBusiness(item.id)}>Remove</button></div></>}</article>)}</div></section>
-      {!directory && business && editing && <form className="listing-form business-form" onSubmit={saveBusiness}><h2>Edit business profile</h2><label>Business name<input required value={businessForm.name || ''} onChange={(e) => setBusinessForm({...businessForm,name:e.target.value})}/></label><label>Category<input required list="business-categories" value={businessForm.category || ''} onFocus={() => setPopularCategories(topCategories())} onBlur={() => rememberCategory(businessForm.category || '')} onChange={(e) => setBusinessForm({...businessForm,category:e.target.value})}/><datalist id="business-categories">{[...new Set([...categoryOptions,...popularCategories])].map(x=><option key={x} value={x}/>)}</datalist>{popularCategories.map((x)=><button type="button" className="category-tab" key={x} onClick={()=>setBusinessForm({...businessForm,category:x})}>{x}</button>)}</label><label>District<select required value={businessForm.city || ''} onChange={(e)=>setBusinessForm({...businessForm,city:e.target.value})}>{districts.map(x=><option key={x}>{x}</option>)}</select></label><label>Address<input value={businessForm.address || ''} onChange={(e)=>setBusinessForm({...businessForm,address:e.target.value})}/></label><label>About<textarea value={businessForm.description || ''} onChange={(e)=>setBusinessForm({...businessForm,description:e.target.value})}/></label><label>Business photo source<select value={photoMode} onChange={(e)=>setPhotoMode(e.target.value)}><option value="url">Image URL</option><option value="file">Upload image</option></select></label>{photoMode==='url'?<label>Photo URL<input value={businessForm.photo || ''} onChange={(e)=>setBusinessForm({...businessForm,photo:e.target.value})}/></label>:<label>Photo file<input type="file" accept="image/*" onChange={(e)=>setPhoto(e.target.files[0])}/></label>}<button className="button">Save changes</button><button type="button" className="category-tab" onClick={()=>setEditing(false)}>Cancel</button></form>}
+      <section className="directory-list" id={!directory ? 'owner-businesses' : undefined}><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={(event) => { event.preventDefault(); setSearch(searchText.trim()); }}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}<div className="directory-grid">{visibleBusinesses.map((item) => <article className="directory-card" key={item.id}>{item.logo_url && <img src={item.logo_url} alt={`${item.name} business`} />}<p className="eyebrow">{item.category}{item.area ? ` · ${item.area}` : ''} · {item.city}</p><h3>{item.name}</h3><p>{item.description}</p>{directory ? <Link className="button button-small" to={`/businesses/${item.id}`} state={{ source: 'businesses_page' }} onClick={() => trackShopClick(item.id, 'businesses_page')}>View virtual shop</Link> : <><Link className="category-tab" to={`/businesses/${item.id}`} state={{ source: 'owner_workspace' }} onClick={() => trackShopClick(item.id, 'owner_workspace')}>View virtual shop</Link><div><button className="category-tab" onClick={() => { setBusiness(item); setBusinessForm({ ...item, photo: item.logo_url || '', websiteUrl: item.website_url || '' }); setEditing(true); }}>Edit profile</button> <button className="category-tab" onClick={() => removeBusiness(item.id)}>Remove</button></div></>}</article>)}</div></section>
+      {!directory && business && editing && <form className="listing-form business-form" onSubmit={saveBusiness}><h2>Edit business profile</h2><label>Business name<input required value={businessForm.name || ''} onChange={(e) => setBusinessForm({...businessForm,name:e.target.value})}/></label><label>Category<input required list="business-categories" value={businessForm.category || ''} onFocus={() => setPopularCategories(topCategories())} onBlur={() => rememberCategory(businessForm.category || '')} onChange={(e) => setBusinessForm({...businessForm,category:e.target.value})}/><datalist id="business-categories">{[...new Set([...categoryOptions,...popularCategories])].map(x=><option key={x} value={x}/>)}</datalist>{popularCategories.map((x)=><button type="button" className="category-tab" key={x} onClick={()=>setBusinessForm({...businessForm,category:x})}>{x}</button>)}</label><label>District<select required value={businessForm.city || ''} onChange={(e)=>setBusinessForm({...businessForm,city:e.target.value})}>{districts.map(x=><option key={x}>{x}</option>)}</select></label><label>Address<input value={businessForm.address || ''} onChange={(e)=>setBusinessForm({...businessForm,address:e.target.value})}/></label><label>Website URL (optional)<input type="url" placeholder="https://your-shop-website.com" value={businessForm.websiteUrl || ''} onChange={(e)=>setBusinessForm({...businessForm,websiteUrl:e.target.value})}/></label><label>About<textarea value={businessForm.description || ''} onChange={(e)=>setBusinessForm({...businessForm,description:e.target.value})}/></label><label>Business photo source<select value={photoMode} onChange={(e)=>setPhotoMode(e.target.value)}><option value="url">Image URL</option><option value="file">Upload image</option></select></label>{photoMode==='url'?<label>Photo URL<input value={businessForm.photo || ''} onChange={(e)=>setBusinessForm({...businessForm,photo:e.target.value})}/></label>:<label>Photo file<input type="file" accept="image/*" onChange={(e)=>setPhoto(e.target.files[0])}/></label>}<button className="button">Save changes</button><button type="button" className="category-tab" onClick={()=>setEditing(false)}>Cancel</button></form>}
       {!directory && (!business || creatingBusiness) ? (
         <form id="create-business-section" className="listing-form business-form create-business-form" onSubmit={createBusiness}>
           <div><p className="eyebrow">New storefront</p><h2>Create Business Page</h2></div>
@@ -130,6 +156,7 @@ export default function ListingsPage({ directory = false, user }) {
           <label>Category<input required list="business-categories" placeholder="Choose or enter a category" maxLength="100" value={businessForm.category} onFocus={() => setPopularCategories(topCategories())} onBlur={() => rememberCategory(businessForm.category)} onChange={(event) => setBusinessForm({ ...businessForm, category: event.target.value })} /><datalist id="business-categories">{[...new Set([...categoryOptions, ...popularCategories])].map((category) => <option key={category} value={category} />)}</datalist>{popularCategories.map((category) => <button type="button" className="category-tab" key={category} onClick={() => setBusinessForm({ ...businessForm, category })}>{category}</button>)}</label>
           <label>District<select required value={businessForm.city} onChange={(event) => setBusinessForm({ ...businessForm, city: event.target.value })}><option value="">Select a district</option>{districts.map((district) => <option key={district} value={district}>{district}</option>)}</select></label>
           <label>Address<input value={businessForm.address} maxLength="500" onChange={(event) => setBusinessForm({ ...businessForm, address: event.target.value })} /></label>
+          <label>Website URL (optional)<input type="url" placeholder="https://your-shop-website.com" maxLength="500" value={businessForm.websiteUrl || ''} onChange={(event) => setBusinessForm({ ...businessForm, websiteUrl: event.target.value })} /></label>
           <label>Business photo source<select value={photoMode} onChange={(event) => setPhotoMode(event.target.value)}><option value="url">Image URL</option><option value="file">Upload image</option></select></label>
           {photoMode === 'url' ? <label>Photo URL<input type="url" value={businessForm.photo || ''} onChange={(event) => setBusinessForm({ ...businessForm, photo: event.target.value })} /></label> : <label>Photo file<input type="file" accept="image/*" onChange={(event) => setPhoto(event.target.files[0])} /></label>}
           <label className="field-wide">About your business<textarea rows="3" maxLength="2000" value={businessForm.description} onChange={(event) => setBusinessForm({ ...businessForm, description: event.target.value })} /></label>

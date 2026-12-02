@@ -1,12 +1,25 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from './api/http.js';
 import HomePage from './features/home/pages/HomePage.jsx';
 import AuthPage from './features/auth/pages/AuthPage.jsx';
 import ListingsPage from './features/listings/pages/ListingsPage.jsx';
 import NotFoundPage from './features/home/pages/NotFoundPage.jsx';
 import BusinessDetailPage from './features/listings/pages/BusinessDetailPage.jsx';
+import ShopWebsitePage from './features/listings/pages/ShopWebsitePage.jsx';
 import MapPage from './features/map-search/pages/MapPage.jsx';
+import TrendingPage from './features/trending/pages/TrendingPage.jsx';
+import TrendingFloatingButton from './components/TrendingFloatingButton.jsx';
+
+function ScrollToTop() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (!hash) {
+      window.scrollTo(0, 0);
+    }
+  }, [pathname, hash]);
+  return null;
+}
 
 function Layout({ user, onSignOut, children }) {
   return (
@@ -18,12 +31,14 @@ function Layout({ user, onSignOut, children }) {
         </Link>
         <nav aria-label="Main navigation">
           <Link to={user ? '/businesses' : '/#businesses'}>Businesses</Link>
+          <Link to="/trending">Trending</Link>
           <Link to="/map">Map</Link>
           <Link to="/#services">Services</Link>
           {user ? <><Link className="button button-small" to="/listings">My listings</Link><button className="nav-signout" onClick={onSignOut}>Sign out</button></> : <Link className="button button-small" to="/login">Sign in</Link>}
         </nav>
       </header>
       <main>{children}</main>
+      <TrendingFloatingButton />
     </div>
   );
 }
@@ -59,6 +74,7 @@ export default function App() {
 
   return (
     <Layout user={user} onSignOut={signOut}>
+      <ScrollToTop />
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<AuthPage onAuthenticated={authenticated} />} />
@@ -66,6 +82,8 @@ export default function App() {
         <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
         <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
         <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
+        <Route path="/businesses/:businessId/website" element={<ShopWebsitePage />} />
+        <Route path="/trending" element={<TrendingPage />} />
         <Route path="/map" element={<MapPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

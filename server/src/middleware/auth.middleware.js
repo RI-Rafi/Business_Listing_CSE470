@@ -12,3 +12,15 @@ export function requireAuth(request, response, next) {
     response.status(401).json({ message: 'Your session has expired. Please sign in again.' });
   }
 }
+
+export function optionalAuth(request, _response, next) {
+  const token = request.headers.authorization?.replace(/^Bearer\s+/i, '');
+  if (token) {
+    try {
+      request.user = jwt.verify(token, env.JWT_SECRET);
+    } catch {
+      // Ignore expired/invalid tokens on public endpoints so tracking and public reads stay accessible.
+    }
+  }
+  next();
+}

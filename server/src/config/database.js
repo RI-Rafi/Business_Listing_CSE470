@@ -14,7 +14,7 @@ export const pool = new Pool({
   ssl: env.NODE_ENV === 'test' ? false : { rejectUnauthorized: true },
   max: 10,
   idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 10_000,
+  connectionTimeoutMillis: 25_000,
 });
 
 pool.on('error', (error) => {

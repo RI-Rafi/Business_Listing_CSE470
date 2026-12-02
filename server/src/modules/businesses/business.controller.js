@@ -2,6 +2,24 @@ import { findBusinesses } from './business.repository.js';
 import { pool, query } from '../../config/database.js';
 import { randomUUID } from 'node:crypto';
 import { geocodeDhaka } from './geocode.js';
+import { recordAnalyticsEvents } from '../analytics/analytics.repository.js';
+
+function normalizeWebsiteUrl(value) {
+  if (typeof value !== 'string') return { valid: true, url: null };
+  const trimmed = value.trim();
+  if (!trimmed) return { valid: true, url: null };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { valid: false, url: null };
+    }
+    return { valid: true, url: parsed.toString().slice(0, 500) };
+  } catch {
+    return { valid: false, url: null };
+  }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function listBusinesses(request, response, next) {
   try {
@@ -23,7 +41,7 @@ export async function getFilterOptions(request, response, next) {
 export async function listMyBusinesses(request, response, next) {
   try {
     const result = await query(
-      'SELECT id, name, description, category, city, address, logo_url FROM businesses WHERE owner_id = $1 ORDER BY created_at DESC',
+      'SELECT id, name, description, category, city, address, logo_url, website_url FROM businesses WHERE owner_id = $1 ORDER BY created_at DESC',
       [request.user.sub],
     );
     response.json({ data: result.rows });
@@ -32,7 +50,20 @@ export async function listMyBusinesses(request, response, next) {
 
 export async function getBusiness(request, response, next) {
   try {
-    const result = await query('SELECT id, name, description, category, city, area, address, logo_url FROM businesses WHERE id=$1 AND status=\'active\'', [request.params.businessId]);
+    const { businessId } = request.params;
+    if (!UUID_RE.test(businessId)) return response.status(404).json({ message: 'Business not found.' });
+    const userId = request.user?.sub || null;
+    const result = await query(
+      `SELECT b.id, b.name, b.description, b.category, b.city, b.area, b.address,
+              b.phone, b.email, b.website_url, b.logo_url, b.is_verified,
+              (SELECT COUNT(*)::int FROM bookmarks bk WHERE bk.business_id = b.id) AS bookmark_count,
+              CASE WHEN $2::uuid IS NULL THEN FALSE
+                   ELSE EXISTS(SELECT 1 FROM bookmarks bk WHERE bk.business_id = b.id AND bk.customer_id = $2::uuid)
+              END AS is_bookmarked
+       FROM businesses b
+       WHERE b.id = $1 AND b.status = 'active'`,
+      [businessId, userId],
+    );
     if (!result.rowCount) return response.status(404).json({ message: 'Business not found.' });
     response.json({ business: result.rows[0] });
   } catch (error) { next(error); }
@@ -40,18 +71,22 @@ export async function getBusiness(request, response, next) {
 
 export async function createBusiness(request, response, next) {
   try {
-    const { name, category, description = '', city = '', address = '', photo = '' } = request.body;
+    const { name, category, description = '', city = '', address = '', photo = '', websiteUrl = '' } = request.body;
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 160 || typeof category !== 'string' || !category.trim() || category.length > 100) {
       return response.status(400).json({ message: 'Add a business name and category to continue.' });
+    }
+    const normalizedWebsite = normalizeWebsiteUrl(websiteUrl);
+    if (!normalizedWebsite.valid) {
+      return response.status(400).json({ message: 'Enter a valid website URL starting with http:// or https://.' });
     }
     const slugBase = name.trim().toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 140) || 'business';
     const slug = `${slugBase}-${randomUUID().slice(0, 8)}`;
     const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
-      `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, area, latitude, longitude, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active')
-       RETURNING id, name, description, category, city, address, logo_url`,
-      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null],
+      `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, website_url, area, latitude, longitude, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active')
+       RETURNING id, name, description, category, city, address, logo_url, website_url`,
+      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null],
     );
     response.status(201).json({ business: result.rows[0] });
   } catch (error) { next(error); }
@@ -59,17 +94,53 @@ export async function createBusiness(request, response, next) {
 
 export async function updateBusiness(request, response, next) {
   try {
-    const { name, category, description = '', city = '', address = '', photo = '' } = request.body;
+    const { name, category, description = '', city = '', address = '', photo = '', websiteUrl = '' } = request.body;
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 160 || typeof category !== 'string' || !category.trim() || category.length > 100) return response.status(400).json({ message: 'Add a business name and category to continue.' });
+    const normalizedWebsite = normalizeWebsiteUrl(websiteUrl);
+    if (!normalizedWebsite.valid) {
+      return response.status(400).json({ message: 'Enter a valid website URL starting with http:// or https://.' });
+    }
     const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
-      `UPDATE businesses SET name=$1, category=$2, description=$3, city=$4, address=$5, logo_url=$6,
-              area=COALESCE($7, area), latitude=COALESCE($8, latitude), longitude=COALESCE($9, longitude), updated_at=NOW()
-       WHERE id=$10 AND owner_id=$11 RETURNING id, name, description, category, city, address, logo_url`,
-      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, request.params.businessId, request.user.sub],
+      `UPDATE businesses SET name=$1, category=$2, description=$3, city=$4, address=$5, logo_url=$6, website_url=$7,
+              area=COALESCE($8, area), latitude=COALESCE($9, latitude), longitude=COALESCE($10, longitude), updated_at=NOW()
+       WHERE id=$11 AND owner_id=$12 RETURNING id, name, description, category, city, address, logo_url, website_url`,
+      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, request.params.businessId, request.user.sub],
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Business not found.' });
     response.json({ business: result.rows[0] });
+  } catch (error) { next(error); }
+}
+
+export async function addBookmark(request, response, next) {
+  try {
+    const { businessId } = request.params;
+    if (!UUID_RE.test(businessId)) return response.status(404).json({ message: 'Business not found.' });
+    const exists = await query(`SELECT id FROM businesses WHERE id = $1 AND status = 'active'`, [businessId]);
+    if (!exists.rowCount) return response.status(404).json({ message: 'Business not found.' });
+
+    const inserted = await query(
+      `INSERT INTO bookmarks (customer_id, business_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING business_id`,
+      [request.user.sub, businessId],
+    );
+    if (inserted.rowCount > 0) {
+      await recordAnalyticsEvents(
+        [{ businessId, eventType: 'interaction', source: 'shop_detail', metadata: { action: 'bookmark' } }],
+        { userId: request.user.sub },
+      );
+    }
+    const countResult = await query('SELECT COUNT(*)::int AS count FROM bookmarks WHERE business_id = $1', [businessId]);
+    response.json({ bookmarked: true, bookmarkCount: countResult.rows[0].count });
+  } catch (error) { next(error); }
+}
+
+export async function removeBookmark(request, response, next) {
+  try {
+    const { businessId } = request.params;
+    if (!UUID_RE.test(businessId)) return response.status(404).json({ message: 'Business not found.' });
+    await query('DELETE FROM bookmarks WHERE customer_id = $1 AND business_id = $2', [request.user.sub, businessId]);
+    const countResult = await query('SELECT COUNT(*)::int AS count FROM bookmarks WHERE business_id = $1', [businessId]);
+    response.json({ bookmarked: false, bookmarkCount: countResult.rows[0].count });
   } catch (error) { next(error); }
 }
 

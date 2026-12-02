@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createBusiness, createProduct, decideMarketRequest, deleteBusiness, getBusiness, getFilterOptions, listBusinesses, listMarketItems, listMarketRequests, listMyBusinesses, listMyProducts, requestMarketItem, saveMarketItems, updateBusiness, updateMarketItem } from './business.controller.js';
+import { addBookmark, createBusiness, createProduct, decideMarketRequest, deleteBusiness, getBusiness, getFilterOptions, listBusinesses, listMarketItems, listMarketRequests, listMyBusinesses, listMyProducts, removeBookmark, requestMarketItem, saveMarketItems, updateBusiness, updateMarketItem } from './business.controller.js';
 import { validate } from '../../middleware/validate.middleware.js';
-import { requireAuth } from '../../middleware/auth.middleware.js';
+import { optionalAuth, requireAuth } from '../../middleware/auth.middleware.js';
 
 const router = Router();
 
@@ -21,7 +21,9 @@ const listSchema = z.object({
 router.get('/', validate(listSchema), listBusinesses);
 router.get('/mine', requireAuth, listMyBusinesses);
 router.get('/filters', getFilterOptions); // must stay above '/:businessId'
-router.get('/:businessId', getBusiness);
+router.get('/:businessId', optionalAuth, getBusiness);
+router.post('/:businessId/bookmark', requireAuth, addBookmark);
+router.delete('/:businessId/bookmark', requireAuth, removeBookmark);
 router.post('/', requireAuth, createBusiness);
 router.put('/:businessId', requireAuth, updateBusiness);
 router.delete('/:businessId', requireAuth, deleteBusiness);
