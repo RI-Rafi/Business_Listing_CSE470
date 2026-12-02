@@ -3,6 +3,7 @@ import { pool, query } from '../../config/database.js';
 import { randomUUID } from 'node:crypto';
 import { geocodeDhaka } from './geocode.js';
 import { recordAnalyticsEvents } from '../analytics/analytics.repository.js';
+import { sanitizeRichText } from '../notifications/notification.service.js';
 
 function normalizeWebsiteUrl(value) {
   if (typeof value !== 'string') return { valid: true, url: null };
@@ -254,11 +255,96 @@ export async function updateMarketItem(req,res,next) {
     if(!r.rowCount)return res.status(404).json({message:'Item not found.'}); res.json({item:r.rows[0]});
   } catch(e){next(e);}
 }
-export async function requestMarketItem(req,res,next) {
-  try { const quantity=Number(req.body.quantity); if(!Number.isInteger(quantity)||quantity<1)return res.status(400).json({message:'Choose a valid quantity.'});
-    const r=await query("INSERT INTO item_requests(product_id,customer_id,quantity) SELECT p.id,$1,$2 FROM products p JOIN businesses b ON b.id=p.business_id WHERE p.id=$3 AND b.id=$4 AND LOWER(b.category) IN ('market','grocery','groceries') AND p.is_active AND p.stock_quantity >= $2 RETURNING id,quantity,status",[req.user.sub,quantity,req.params.itemId,req.params.businessId]);
-    if(!r.rowCount)return res.status(400).json({message:'That quantity is not currently available.'}); res.status(201).json({request:r.rows[0]});
-  }catch(e){next(e);}
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]);
+}
+
+async function createItemRequest(req, res, next, { marketOnly = false, requireAvailableStock = false } = {}) {
+  const quantity = Number(req.body.quantity);
+  if (!Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ message: 'Choose a valid quantity.' });
+
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query('BEGIN');
+    transactionOpen = true;
+    const marketFilter = marketOnly ? "AND LOWER(b.category) IN ('market','grocery','groceries')" : '';
+    const found = await client.query(
+      `SELECT p.id AS product_id, p.name AS product_name, p.stock_quantity,
+              b.id AS business_id, b.name AS business_name, b.owner_id,
+              u.id AS customer_id, u.full_name AS customer_name, u.email AS customer_email
+       FROM products p
+       JOIN businesses b ON b.id = p.business_id
+       JOIN users u ON u.id = $1
+       WHERE p.id = $2 AND b.id = $3 AND p.is_active = TRUE ${marketFilter}
+       FOR UPDATE OF p`,
+      [req.user.sub, req.params.itemId, req.params.businessId],
+    );
+    if (!found.rowCount) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(marketOnly ? 400 : 404).json({
+        message: marketOnly ? 'That item is not available for request.' : 'Item not found.',
+      });
+    }
+
+    const item = found.rows[0];
+    if (item.owner_id === req.user.sub) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(400).json({ message: 'You cannot request an item from your own business.' });
+    }
+    if (requireAvailableStock && item.stock_quantity < quantity) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(400).json({ message: 'That quantity is not currently available.' });
+    }
+
+    const inserted = await client.query(
+      'INSERT INTO item_requests(product_id, customer_id, quantity) VALUES ($1, $2, $3) RETURNING id, product_id, customer_id, quantity, status, created_at',
+      [item.product_id, item.customer_id, quantity],
+    );
+    const requester = item.customer_name || item.customer_email;
+    const message = sanitizeRichText(
+      `<p>${escapeHtml(requester)} requested ${quantity} × <strong>${escapeHtml(item.product_name)}</strong> from ${escapeHtml(item.business_name)}.</p>`,
+    );
+    await client.query(
+      `INSERT INTO notifications (user_id, type, title, message, data)
+       VALUES ($1, 'item_request', $2, $3, $4)`,
+      [
+        item.owner_id,
+        `${item.business_name} received an item request`.slice(0, 160),
+        message,
+        JSON.stringify({
+          requestId: inserted.rows[0].id,
+          businessId: item.business_id,
+          productId: item.product_id,
+          productName: item.product_name,
+          customerId: item.customer_id,
+          customerName: requester,
+          quantity,
+        }),
+      ],
+    );
+    await client.query('COMMIT');
+    transactionOpen = false;
+    res.status(201).json({ request: inserted.rows[0] });
+  } catch (error) {
+    if (transactionOpen) await client.query('ROLLBACK').catch(() => {});
+    next(error);
+  } finally {
+    client.release();
+  }
+}
+
+export async function requestMarketItem(req, res, next) {
+  return createItemRequest(req, res, next, { marketOnly: true, requireAvailableStock: true });
+}
+
+export async function requestProduct(req, res, next) {
+  return createItemRequest(req, res, next);
 }
 export async function listMarketRequests(req,res,next) {
   try {if(!(await ownsBusiness(req.params.businessId,req.user.sub)))return res.status(404).json({message:'Market business not found.'});

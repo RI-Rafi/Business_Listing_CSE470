@@ -32,6 +32,8 @@ export default function BusinessDetailPage() {
   const [bookmarkPending, setBookmarkPending] = useState(false);
   const [recommended, setRecommended] = useState(() => loadRecommendedIds().has(businessId));
   const [selectedProductId, setSelectedProductId] = useState(null);
+  const [requestQuantities, setRequestQuantities] = useState({});
+  const [requestError, setRequestError] = useState('');
 
   useEffect(() => {
     setNotice('');
@@ -148,6 +150,24 @@ export default function BusinessDetailPage() {
     }
   }
 
+  async function requestProduct(product) {
+    setRequestError('');
+    setNotice('');
+    if (!localStorage.getItem('local-listing-token')) {
+      setNotice('Sign in to request this item.');
+      return;
+    }
+    try {
+      await apiRequest(`/businesses/${business.id}/products/${product.id}/requests`, {
+        method: 'POST',
+        body: JSON.stringify({ quantity: Number(requestQuantities[product.id] || 1) }),
+      });
+      setNotice(`Your request for ${product.name} was sent to the business owner.`);
+    } catch (requestErrorValue) {
+      setRequestError(requestErrorValue.message);
+    }
+  }
+
   if (error) {
     return (
       <section className="page-section">
@@ -250,6 +270,7 @@ export default function BusinessDetailPage() {
       ) : (
         <>
           <h2>Listings</h2>
+          {requestError && <p className="form-error" role="alert">{requestError}</p>}
           {products.length === 0 && <p>No listings yet.</p>}
           <div className="directory-grid">
             {products.map((p) => {
@@ -269,6 +290,12 @@ export default function BusinessDetailPage() {
                   >
                     {isSelected ? 'Viewing details ✓' : 'Inspect item'}
                   </button>
+                  {!isOwner && (
+                    <div className="product-request-controls">
+                      <label>Quantity<input type="number" min="1" step="1" value={requestQuantities[p.id] || 1} onChange={(event) => setRequestQuantities((current) => ({ ...current, [p.id]: event.target.value }))} /></label>
+                      <button type="button" className="button button-small" onClick={() => requestProduct(p)}>Request item</button>
+                    </div>
+                  )}
                 </article>
               );
             })}
