@@ -50,7 +50,7 @@ export default function BusinessDetailPage() {
         if (localStorage.getItem('local-listing-token')) {
           try {
             const { data } = await apiRequest('/businesses/mine');
-            setIsOwner(data.some((owned) => owned.id === businessId));
+            setIsOwner(data.some((owned) => String(owned.id) === String(businessId)));
           } catch {
             // Ignore when signed-in session lacks owner businesses or expired.
           }
@@ -187,15 +187,17 @@ export default function BusinessDetailPage() {
         >
           {recommended ? '★ Recommended' : '☆ Recommend'}
         </button>
-        <button
-          type="button"
-          className={`shop-action-pill${isBookmarked ? ' is-active' : ''}`}
-          onClick={toggleBookmark}
-          disabled={bookmarkPending}
-          aria-pressed={isBookmarked}
-        >
-          {isBookmarked ? 'Saved' : 'Save shop'} ({bookmarkCount})
-        </button>
+        {!isOwner && (
+          <button
+            type="button"
+            className={`shop-action-pill${isBookmarked ? ' is-active' : ''}`}
+            onClick={toggleBookmark}
+            disabled={bookmarkPending}
+            aria-pressed={isBookmarked}
+          >
+            {isBookmarked ? 'Saved' : 'Save shop'} ({bookmarkCount})
+          </button>
+        )}
         <button type="button" className="shop-action-pill" onClick={handleShare}>
           Share shop
         </button>
