@@ -281,6 +281,13 @@ export default function BusinessDetailPage() {
                   key={p.id}
                 >
                   <h3>{p.name}</h3>
+                  <div className="item-hover-actions" aria-label="Item options">
+                    <button type="button" className="item-hover-trigger" aria-label="Show item options">=</button>
+                    <div className="item-hover-menu">
+                      <button type="button" aria-label="Share item" title="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 13v6h14v-6" /></svg></button>
+                      <button type="button" aria-label="Chat about item" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></svg></button>
+                    </div>
+                  </div>
                   <p>{p.description}</p>
                   <p><strong>৳{Number(p.price)}</strong> · Stock: {p.stock_quantity}</p>
                   <button

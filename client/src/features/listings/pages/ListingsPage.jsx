@@ -47,6 +47,12 @@ export default function ListingsPage({ directory = false, user }) {
   const businessesToShow = directory ? allBusinesses : myBusinesses;
   const [activeTab, setActiveTab] = useState('listings');
 
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timeoutId = window.setTimeout(() => setNotice(''), 3000);
+    return () => window.clearTimeout(timeoutId);
+  }, [notice]);
+
   const visibleBusinesses = useMemo(
     () =>
       businessesToShow.filter(
@@ -129,6 +135,14 @@ export default function ListingsPage({ directory = false, user }) {
     window.setTimeout(() => document.getElementById('create-business-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0);
   }
 
+  function startEditBusiness(item) {
+    setBusiness(item);
+    setBusinessForm({ ...item, photo: item.logo_url || '', websiteUrl: item.website_url || '' });
+    setEditing(true);
+    setCreatingBusiness(false);
+    window.setTimeout(() => document.getElementById('edit-business-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0);
+  }
+
   if (loading) return <section className="page-section"><p>Loading your listings…</p></section>;
 
   return (
@@ -145,7 +159,7 @@ export default function ListingsPage({ directory = false, user }) {
       </div>
       {!directory && (
         <div className="owner-tabs">
-          <button type="button" className="category-tab" aria-pressed={activeTab === 'listings'} onClick={() => setActiveTab('listings')}>My Listings</button>
+          <button type="button" className="category-tab" aria-pressed={activeTab === 'listings'} onClick={() => setActiveTab('listings')}>Profile</button>
           <button type="button" className="category-tab" aria-pressed={activeTab === 'deals'} onClick={() => setActiveTab('deals')}>My Deals</button>
         </div>
       )}
