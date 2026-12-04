@@ -8,6 +8,7 @@ import {
   trackWebsiteView,
 } from '../../../api/analytics.js';
 import MarketInventory from '../../individual-listings/components/MarketInventory.jsx';
+import ServicePeople from '../../services/components/ServicePeople.jsx';
 
 const RECOMMENDED_STORAGE_KEY = 'local-listing-recommended-shops';
 
@@ -196,6 +197,7 @@ export default function BusinessDetailPage() {
       <p className="shop-description">
         {business.description || 'More about this business will be added soon.'}
       </p>
+      <ServicePeople businessId={business.id} category={business.category} isOwner={isOwner} />
       {business.address && <p>{business.address}</p>}
 
       <div className="shop-engagement-bar" aria-label="Shop interactions">

@@ -15,6 +15,7 @@ import DealsPage from './features/deals/pages/DealsPage.jsx';
 import OwnerDealsPage from './features/deals/pages/OwnerDealsPage.jsx';
 import TrashPage from './features/notifications/pages/TrashPage.jsx';
 import NotificationBell from './features/notifications/components/NotificationBell.jsx';
+import MyServicesPage from './features/services/pages/MyServicesPage.jsx';
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -38,7 +39,7 @@ function Layout({ user, onSignOut, children }) {
           <Link to={user ? '/businesses' : '/#businesses'}>Businesses</Link>
           <Link to="/trending">Trending</Link>
           <Link to="/map">Map</Link>
-          <Link to="/#services">Services</Link>
+          <Link to={user ? '/services' : '/#services'}>Services</Link>
           {user ? (
             <>
               <Link to="/bookmarks">Bookmarks</Link>
@@ -100,6 +101,7 @@ export default function App() {
         <Route path="/login" element={<AuthPage onAuthenticated={authenticated} />} />
         <Route path="/register" element={<AuthPage onAuthenticated={authenticated} register />} />
         <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
+        <Route path="/services" element={<ProtectedFeature user={user} loading={loading} from="/services"><MyServicesPage /></ProtectedFeature>} />
         <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
         <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
         <Route path="/businesses/:businessId/website" element={<ShopWebsitePage />} />
