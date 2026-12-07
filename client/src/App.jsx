@@ -1,21 +1,21 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from './api/http.js';
-import HomePage from './features/home/pages/HomePage.jsx';
-import AuthPage from './features/auth/pages/AuthPage.jsx';
-import ListingsPage from './features/listings/pages/ListingsPage.jsx';
-import NotFoundPage from './features/home/pages/NotFoundPage.jsx';
-import BusinessDetailPage from './features/listings/pages/BusinessDetailPage.jsx';
-import ShopWebsitePage from './features/listings/pages/ShopWebsitePage.jsx';
-import MapPage from './features/map-search/pages/MapPage.jsx';
-import TrendingPage from './features/trending/pages/TrendingPage.jsx';
-import TrendingFloatingButton from './components/TrendingFloatingButton.jsx';
-import BookmarksPage from './features/bookmarks/pages/BookmarksPage.jsx';
-import DealsPage from './features/deals/pages/DealsPage.jsx';
-import OwnerDealsPage from './features/deals/pages/OwnerDealsPage.jsx';
-import TrashPage from './features/notifications/pages/TrashPage.jsx';
-import NotificationBell from './features/notifications/components/NotificationBell.jsx';
-import MyServicesPage from './features/services/pages/MyServicesPage.jsx';
+const HomePage = lazy(() => import('./features/home/pages/HomePage.jsx'));
+const AuthPage = lazy(() => import('./features/auth/pages/AuthPage.jsx'));
+const ListingsPage = lazy(() => import('./features/listings/pages/ListingsPage.jsx'));
+const NotFoundPage = lazy(() => import('./features/home/pages/NotFoundPage.jsx'));
+const BusinessDetailPage = lazy(() => import('./features/listings/pages/BusinessDetailPage.jsx'));
+const ShopWebsitePage = lazy(() => import('./features/listings/pages/ShopWebsitePage.jsx'));
+const MapPage = lazy(() => import('./features/map-search/pages/MapPage.jsx'));
+const TrendingPage = lazy(() => import('./features/trending/pages/TrendingPage.jsx'));
+const TrendingFloatingButton = lazy(() => import('./components/TrendingFloatingButton.jsx'));
+const BookmarksPage = lazy(() => import('./features/bookmarks/pages/BookmarksPage.jsx'));
+const DealsPage = lazy(() => import('./features/deals/pages/DealsPage.jsx'));
+const OwnerDealsPage = lazy(() => import('./features/deals/pages/OwnerDealsPage.jsx'));
+const TrashPage = lazy(() => import('./features/notifications/pages/TrashPage.jsx'));
+const NotificationBell = lazy(() => import('./features/notifications/components/NotificationBell.jsx'));
+const MyServicesPage = lazy(() => import('./features/services/pages/MyServicesPage.jsx'));
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -45,7 +45,7 @@ function Layout({ user, onSignOut, children }) {
               <Link to="/bookmarks">Bookmarks</Link>
               <Link to="/deals">Deals</Link>
               <Link className="button button-small" to="/listings">Profile</Link>
-              <NotificationBell user={user} />
+              <Suspense fallback={null}><NotificationBell user={user} /></Suspense>
               <button className="nav-signout" onClick={onSignOut}>Sign out</button>
             </>
           ) : (
@@ -54,7 +54,7 @@ function Layout({ user, onSignOut, children }) {
         </nav>
       </header>
       <main>{children}</main>
-      <TrendingFloatingButton />
+      <Suspense fallback={null}><TrendingFloatingButton /></Suspense>
     </div>
   );
 }
@@ -96,7 +96,7 @@ export default function App() {
   return (
     <Layout user={user} onSignOut={signOut}>
       <ScrollToTop />
-      <Routes>
+      <Suspense fallback={<section className="page-section"><p>Loading page…</p></section>}><Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<AuthPage onAuthenticated={authenticated} />} />
         <Route path="/register" element={<AuthPage onAuthenticated={authenticated} register />} />
@@ -119,7 +119,7 @@ export default function App() {
         <Route path="/notifications/trash" element={<ProtectedFeature user={user} loading={loading} from="/notifications/trash"><TrashPage /></ProtectedFeature>} />
 
         <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+      </Routes></Suspense>
     </Layout>
   );
 }
