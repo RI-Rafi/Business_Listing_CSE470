@@ -43,6 +43,12 @@ and save the item. Cancel discards the selection. Select JPEG, PNG or WebP files
 megapixels each. Visitors can use **Inspect item** to browse and download the
 originals. Clicking a photo opens the enlarged viewer with hover zoom on desktop.
 
+Owners can select **Use as thumbnail** when listing or editing an item.
+Migration `008_listing_thumbnails.sql` enables this selection. If no photo
+is selected, the first available photo appears on the item card. A business
+can upload a separate **Directory thumbnail** in its profile. The directory
+uses the business photo by default.
+
 ## Folder structure
 
 ```text

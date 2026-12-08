@@ -43,7 +43,7 @@ export async function getFilterOptions(request, response, next) {
 export async function listMyBusinesses(request, response, next) {
   try {
     const result = await query(
-      'SELECT id, name, description, category, city, address, logo_url, website_url FROM businesses WHERE owner_id = $1 ORDER BY created_at DESC',
+      'SELECT id, name, description, category, city, address, logo_url, cover_image_url, website_url FROM businesses WHERE owner_id = $1 ORDER BY created_at DESC',
       [request.user.sub],
     );
     response.json({ data: result.rows });
@@ -57,7 +57,7 @@ export async function getBusiness(request, response, next) {
     const userId = request.user?.sub || null;
     const result = await query(
       `SELECT b.id, b.name, b.description, b.category, b.city, b.area, b.address,
-              b.phone, b.email, b.website_url, b.logo_url, b.is_verified,
+              b.phone, b.email, b.website_url, b.logo_url, b.cover_image_url, b.is_verified,
               (SELECT COUNT(*)::int FROM bookmarks bk WHERE bk.business_id = b.id) AS bookmark_count,
               CASE WHEN $2::uuid IS NULL THEN FALSE
                    ELSE EXISTS(SELECT 1 FROM bookmarks bk WHERE bk.business_id = b.id AND bk.customer_id = $2::uuid)
@@ -71,12 +71,18 @@ export async function getBusiness(request, response, next) {
   } catch (error) { next(error); }
 }
 
+function validBusinessThumbnail(value) {
+  return value == null || (typeof value === 'string' && value.length <= 400000 &&
+    /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+={0,2}$/.test(value));
+}
+
 export async function createBusiness(request, response, next) {
   try {
     const { name, category, description = '', city = '', address = '', photo = '', websiteUrl = '' } = request.body;
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 160 || typeof category !== 'string' || !category.trim() || category.length > 100) {
       return response.status(400).json({ message: 'Add a business name and category to continue.' });
     }
+    if (!validBusinessThumbnail(request.body.thumbnail)) return response.status(400).json({ message: 'Choose a valid directory thumbnail.' });
     const normalizedWebsite = normalizeWebsiteUrl(websiteUrl);
     if (!normalizedWebsite.valid) {
       return response.status(400).json({ message: 'Enter a valid website URL starting with http:// or https://.' });
@@ -85,10 +91,10 @@ export async function createBusiness(request, response, next) {
     const slug = `${slugBase}-${randomUUID().slice(0, 8)}`;
     const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
-      `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, website_url, area, latitude, longitude, status, service_person_required, service_seat_count)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', $13, $14)
-       RETURNING id, name, description, category, city, address, logo_url, website_url`,
-      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, Boolean(request.body.servicePersonRequired), Math.max(0, Math.min(100, Number(request.body.seatCount) || 0))],
+      `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, website_url, area, latitude, longitude, status, service_person_required, service_seat_count, cover_image_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', $13, $14, $15)
+       RETURNING id, name, description, category, city, address, logo_url, cover_image_url, website_url`,
+      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, Boolean(request.body.servicePersonRequired), Math.max(0, Math.min(100, Number(request.body.seatCount) || 0)), request.body.thumbnail ?? null],
     );
     response.status(201).json({ business: result.rows[0] });
   } catch (error) { next(error); }
@@ -98,6 +104,7 @@ export async function updateBusiness(request, response, next) {
   try {
     const { name, category, description = '', city = '', address = '', photo = '', websiteUrl = '' } = request.body;
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 160 || typeof category !== 'string' || !category.trim() || category.length > 100) return response.status(400).json({ message: 'Add a business name and category to continue.' });
+    if (!validBusinessThumbnail(request.body.thumbnail)) return response.status(400).json({ message: 'Choose a valid directory thumbnail.' });
     const normalizedWebsite = normalizeWebsiteUrl(websiteUrl);
     if (!normalizedWebsite.valid) {
       return response.status(400).json({ message: 'Enter a valid website URL starting with http:// or https://.' });
@@ -105,9 +112,9 @@ export async function updateBusiness(request, response, next) {
     const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
       `UPDATE businesses SET name=$1, category=$2, description=$3, city=$4, address=$5, logo_url=$6, website_url=$7,
-              area=COALESCE($8, area), latitude=COALESCE($9, latitude), longitude=COALESCE($10, longitude), updated_at=NOW()
-       WHERE id=$11 AND owner_id=$12 RETURNING id, name, description, category, city, address, logo_url, website_url`,
-      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, request.params.businessId, request.user.sub],
+              area=COALESCE($8, area), latitude=COALESCE($9, latitude), longitude=COALESCE($10, longitude), cover_image_url=CASE WHEN $13 THEN $14 ELSE cover_image_url END, updated_at=NOW()
+       WHERE id=$11 AND owner_id=$12 RETURNING id, name, description, category, city, address, logo_url, cover_image_url, website_url`,
+      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, request.params.businessId, request.user.sub, Object.hasOwn(request.body, 'thumbnail'), request.body.thumbnail ?? null],
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Business not found.' });
     response.json({ business: result.rows[0] });
@@ -163,7 +170,7 @@ export async function listMyProducts(request, response, next) {
   try {
     const result = await query(
       `SELECT id, name, description, price, stock_quantity, category, created_at,
-              (SELECT COUNT(*)::int FROM product_photos WHERE product_id = products.id) AS photo_count
+              (SELECT COUNT(*)::int FROM product_photos WHERE product_id = products.id) AS photo_count, product_thumbnail(id) AS thumbnail
        FROM products WHERE business_id = $1 AND is_active = TRUE ORDER BY created_at DESC`,
       [request.params.businessId],
     );
@@ -186,7 +193,7 @@ export async function createProduct(request, response, next) {
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id, name, description, price, stock_quantity, category, created_at`,
       [request.params.businessId, name.trim(), `${slugBase}-${randomUUID().slice(0, 8)}`, String(description).slice(0, 2000), parsedPrice, parsedStock, String(category).slice(0, 100)],
-      request.files,
+      request.files, undefined, request.body.thumbnail,
     );
     response.status(201).json({ product: result.rows[0] });
   } catch (error) { next(error); }
@@ -217,7 +224,7 @@ export async function updateProduct(request, response, next) {
        RETURNING id, name, description, price, stock_quantity, category, created_at`,
       [name.trim(), description.slice(0, 2000), parsedPrice, parsedStock, category.slice(0, 100), request.params.productId, request.params.businessId],
       request.files,
-      request.body.removePhotoIds,
+      request.body.removePhotoIds, request.body.thumbnail,
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Item not found.' });
     response.json({ product: result.rows[0] });
@@ -230,7 +237,7 @@ async function ownsBusiness(businessId, userId) {
 }
 export async function listMarketItems(req, res, next) {
   try {
-    const r = await query("SELECT p.id,p.name,p.description,p.price,p.stock_quantity,p.category,p.quantity_unit,p.currency FROM products p JOIN businesses b ON b.id=p.business_id WHERE b.id=$1 AND LOWER(b.category) IN ('market','grocery','groceries') AND p.is_active=TRUE ORDER BY p.name", [req.params.businessId]);
+    const r = await query("SELECT p.id,p.name,p.description,p.price,p.stock_quantity,p.category,p.quantity_unit,p.currency,product_thumbnail(p.id) AS thumbnail FROM products p JOIN businesses b ON b.id=p.business_id WHERE b.id=$1 AND LOWER(b.category) IN ('market','grocery','groceries') AND p.is_active=TRUE ORDER BY p.name", [req.params.businessId]);
     res.json({ data: r.rows });
   } catch (e) { next(e); }
 }
@@ -248,7 +255,7 @@ export async function saveMarketItems(req, res, next) {
       else await client.query('INSERT INTO products(business_id,name,slug,description,price,stock_quantity,category,quantity_unit,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8,\'BDT\')', [req.params.businessId,item.name.trim(),`${item.name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,120)||'item'}-${randomUUID().slice(0,8)}`,item.description||'',Number(item.price),Number(item.quantity),item.category||'Market',item.unit]);
     }
     await client.query('COMMIT');
-    const saved = await query('SELECT id,name,price,stock_quantity,quantity_unit,currency FROM products WHERE business_id=$1 AND is_active=TRUE ORDER BY name',[req.params.businessId]);
+    const saved = await query('SELECT id,name,price,stock_quantity,quantity_unit,currency,product_thumbnail(id) AS thumbnail FROM products WHERE business_id=$1 AND is_active=TRUE ORDER BY name',[req.params.businessId]);
     res.status(201).json({data:saved.rows});
   } catch(e) { await client.query('ROLLBACK'); next(e); } finally { client.release(); }
 }
@@ -259,7 +266,7 @@ export async function updateMarketItem(req,res,next) {
     const r = await saveProductWithPhotos(
       'UPDATE products SET name=$1,price=$2,stock_quantity=$3,quantity_unit=$4,updated_at=NOW() WHERE id=$5 AND business_id=$6 RETURNING id,name,price,stock_quantity,quantity_unit,currency,updated_at',
       [name.trim(), Number(price), Number(quantity), unit, req.params.itemId, req.params.businessId],
-      [], req.body.removePhotoIds,
+      [], req.body.removePhotoIds, req.body.thumbnail,
     );
     if(!r.rowCount)return res.status(404).json({message:'Item not found.'}); res.json({item:r.rows[0]});
   } catch(e){next(e);}

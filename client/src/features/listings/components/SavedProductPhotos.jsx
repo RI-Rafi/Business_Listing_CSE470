@@ -1,4 +1,4 @@
-export default function SavedProductPhotos({ photos, urlFor, onEnlarge, onRemove, hasRemovals }) {
+export default function SavedProductPhotos({ photos, urlFor, onEnlarge, onRemove, hasRemovals, thumbnailChoice, onThumbnail }) {
   return (
     <fieldset className="saved-product-photos">
       <legend>Saved photos</legend>
@@ -9,6 +9,10 @@ export default function SavedProductPhotos({ photos, urlFor, onEnlarge, onRemove
               onClick={() => onEnlarge(photo)}>
               <img alt={`Item photo ${photo.position}`} src={urlFor(photo)} />
             </button>
+            {onThumbnail && <label className="thumbnail-choice">
+              <input type="radio" name="item-thumbnail" checked={thumbnailChoice === photo.id} onChange={() => onThumbnail(photo.id)} />
+              Use as thumbnail
+            </label>}
             <button type="button" className="category-tab" aria-label={`Remove photo ${photo.position}`}
               onClick={() => onRemove(photo.id)}>Remove</button>
           </div>

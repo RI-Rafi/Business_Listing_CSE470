@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
-import { InspectItemPhotos } from '../components/ProductPhotoGallery.jsx';
+import { InspectItemPhotos, ItemThumbnail } from '../components/ProductPhotoGallery.jsx';
 import { isSafeHttpUrl, trackShopInteraction, trackWebsiteView } from '../../../api/analytics.js';
 
 export default function ShopWebsitePage() {
@@ -136,6 +136,7 @@ export default function ShopWebsitePage() {
             <div className="directory-grid">
               {products.map((product) => (
                 <article className="directory-card" key={product.id}>
+                  <ItemThumbnail businessId={business.id} product={product} />
                   <div className="item-hover-actions" aria-label="Item options">
                     <button type="button" className="item-hover-trigger" aria-label="Show item options">=</button>
                     <div className="item-hover-menu">

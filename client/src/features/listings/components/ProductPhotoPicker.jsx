@@ -1,13 +1,21 @@
 import { useRef, useState } from 'react';
+import { useFilePreview } from './BusinessThumbnail.jsx';
 
-export function productFormData(item, photos) {
+export function productFormData(item, photos, thumbnail) {
   const data = new FormData();
   for (const [key, value] of Object.entries(item)) data.append(key, value);
   for (const photo of photos) data.append('photos', photo);
+  if (typeof thumbnail === 'string') data.append('thumbnail', thumbnail);
+  else if (photos.includes(thumbnail)) data.append('thumbnail', `new:${photos.indexOf(thumbnail)}`);
   return data;
 }
 
-export default function ProductPhotoPicker({ photos, onChange, savedCount = 0 }) {
+function UploadPreview({ file }) {
+  const url = useFilePreview(file);
+  return url && <img className="upload-thumbnail" src={url} alt={file.name} />;
+}
+
+export default function ProductPhotoPicker({ photos, onChange, savedCount = 0, thumbnailChoice, onThumbnail }) {
   const input = useRef(null);
   const [error, setError] = useState('');
   const remaining = 3 - savedCount - photos.length;
@@ -34,8 +42,14 @@ export default function ProductPhotoPicker({ photos, onChange, savedCount = 0 })
       <small>{savedCount + photos.length} of 3 photos · JPEG, PNG or WebP · 8 MiB each</small>
       {photos.map((file, index) => (
         <div key={index}>
+          <UploadPreview file={file} />
           {file.name}{' '}
+          <label className="thumbnail-choice">
+            <input type="radio" name="item-thumbnail" checked={file === (thumbnailChoice ?? (!savedCount ? photos[0] : null))}
+              onChange={() => onThumbnail(file)} />Use as thumbnail
+          </label>
           <button type="button" aria-label={`Remove ${file.name}`} onClick={() => {
+            if (file === thumbnailChoice) onThumbnail(null);
             onChange(photos.filter((_, i) => i !== index));
             setError('');
           }}>Remove</button>

@@ -4,7 +4,7 @@ import { pool, query } from '../../config/database.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { files: 3, fileSize: 8 * 1024 * 1024, fields: 6, fieldSize: 8192, parts: 10 },
+  limits: { files: 3, fileSize: 8 * 1024 * 1024, fields: 7, fieldSize: 8192, parts: 11 },
 }).array('photos', 3);
 
 export function readProductPhotos(req, res, next) {
@@ -31,7 +31,7 @@ export function readProductPhotos(req, res, next) {
 }
 
 // The product INSERT or UPDATE locks the item for the duration of this transaction.
-export async function saveProductWithPhotos(sql, values, files = [], removePhotoIds = '') {
+export async function saveProductWithPhotos(sql, values, files = [], removePhotoIds = '', thumbnail) {
   const ids = typeof removePhotoIds === 'string' ? removePhotoIds.split(',').filter(Boolean) : null;
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
   if (!ids || ids.length > 3 || ids.some(id => !uuid.test(id))) {
@@ -57,12 +57,24 @@ export async function saveProductWithPhotos(sql, values, files = [], removePhoto
       if (files.length > free.length) {
         throw Object.assign(new Error('An item can have up to three photos.'), { status: 409 });
       }
+      let thumbnailId = thumbnail;
       for (const [index, file] of files.entries()) {
-        await client.query(
-          'INSERT INTO product_photos (product_id, position, content_type, image_data) VALUES ($1,$2,$3,$4)',
+        const added = await client.query(
+          'INSERT INTO product_photos (product_id, position, content_type, image_data) VALUES ($1,$2,$3,$4) RETURNING id',
           [product.id, free[index], file.contentType, file.buffer],
         );
+        if (thumbnail === `new:${index}`) thumbnailId = added.rows[0].id;
       }
+      if (thumbnailId !== undefined) {
+        if (typeof thumbnailId !== 'string' || !uuid.test(thumbnailId)) {
+          throw Object.assign(new Error('Choose a photo from this item.'), { status: 400 });
+        }
+        await client.query('UPDATE product_photos SET is_thumbnail=FALSE WHERE product_id=$1 AND is_thumbnail', [product.id]);
+        const selected = await client.query('UPDATE product_photos SET is_thumbnail=TRUE WHERE product_id=$1 AND id=$2', [product.id, thumbnailId]);
+        if (!selected.rowCount) throw Object.assign(new Error('This photo is no longer available for this item.'), { status: 409 });
+      }
+      const cover = await client.query('SELECT product_thumbnail($1) AS thumbnail', [product.id]);
+      product.thumbnail = cover.rows[0].thumbnail;
       product.photo_count = positions.rowCount + files.length;
     }
     await client.query('COMMIT');
@@ -94,9 +106,15 @@ export async function getProductPhoto(req, res) {
   );
   if (!result.rowCount) return res.sendStatus(404);
   const photo = result.rows[0];
+  res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  if (req.query.size === 'thumbnail' && req.query.download !== '1') {
+    const small = await sharp(photo.image_data).rotate().resize(480, 300, { fit: 'inside', withoutEnlargement: true }).webp().toBuffer();
+    if (req.query.id) res.set('Cache-Control', 'public, max-age=86400');
+    return res.type('image/webp').send(small);
+  }
   if (req.query.download === '1') {
     const extension = photo.content_type.split('/')[1];
     res.attachment(`item-${productId}-${position}.${extension}`);
   }
-  res.set('Cross-Origin-Resource-Policy', 'cross-origin').type(photo.content_type).send(photo.image_data);
+  res.type(photo.content_type).send(photo.image_data);
 }

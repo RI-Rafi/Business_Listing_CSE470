@@ -192,7 +192,10 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
 .owner-product-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem; }
 .owner-product-list { display: grid; gap: .75rem; margin-top: .8rem; }
 .owner-product-row { border: 1px solid var(--line); border-radius: .75rem; padding: .8rem; }
-.owner-product-summary { align-items: start; display: flex; gap: .75rem; justify-content: space-between; }
+.owner-product-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.owner-product-heading { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.owner-product-heading > button { justify-self: end; }
+.owner-product-heading h4 { overflow-wrap: anywhere; }
 .owner-product-summary h4, .owner-product-summary p { margin: 0 0 .35rem; }
 .owner-product-summary p { color: var(--muted); font-size: .88rem; }
 .owner-product-edit { display: grid; gap: .7rem; }

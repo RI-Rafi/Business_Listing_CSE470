@@ -3,19 +3,32 @@ import { API_URL, apiRequest } from '../../../api/http.js';
 import SavedProductPhotos from './SavedProductPhotos.jsx';
 import './product-photos.css';
 
+export function ItemThumbnail({ businessId, product }) {
+  const photo = product.thumbnail;
+  if (!photo) return null;
+  const url = `${API_URL}/businesses/${businessId}/products/${product.id}/photos/${photo.position}?id=${photo.id}&size=thumbnail`;
+  return <img className="item-thumbnail" src={url} alt={product.name} loading="lazy" />;
+}
+
+export function InspectItemButton({ expanded, onClick }) {
+  return (
+    <button type="button" className="category-tab inspect-item-toggle" aria-expanded={expanded} onClick={onClick}>
+      Inspect item
+    </button>
+  );
+}
+
 export function InspectItemPhotos({ businessId, product }) {
   const [open, setOpen] = useState(false);
   return (
     <div>
-      <button type="button" className="category-tab" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? 'Hide details' : 'Inspect item'}
-      </button>
-      {open && <ProductPhotoGallery businessId={businessId} product={product} />}
+      <InspectItemButton expanded={open} onClick={() => setOpen(!open)} />
+      {open && <ProductPhotoGallery businessId={businessId} product={product} enableMagnifier />}
     </div>
   );
 }
 
-export default function ProductPhotoGallery({ businessId, product, removedIds = [], onRemove }) {
+export default function ProductPhotoGallery({ businessId, product, removedIds = [], onRemove, thumbnailChoice, onThumbnail, enableMagnifier = false }) {
   const path = `/businesses/${businessId}/products/${product.id}/photos`;
   const [savedPhotos, setPhotos] = useState(null);
   const [error, setError] = useState('');
@@ -60,6 +73,7 @@ export default function ProductPhotoGallery({ businessId, product, removedIds = 
     });
   }
 
+  const selectedThumbnail = thumbnailChoice ?? (photos.some(photo => photo.id === product.thumbnail?.id) ? product.thumbnail.id : photos[0]?.id);
   const controls = (
     <div className="product-photo-controls">
       {photos.length > 1 && <button type="button" className="category-tab" aria-label="Previous photo" onClick={() => navigate(-1)}>←</button>}
@@ -72,10 +86,10 @@ export default function ProductPhotoGallery({ businessId, product, removedIds = 
     <section className="product-photo-gallery" aria-label={`Photos of ${product.name}`}>
       {onRemove ? (
         <SavedProductPhotos photos={photos} urlFor={urlFor} onEnlarge={enlarge} onRemove={onRemove}
-          hasRemovals={removedIds.length > 0} />
+          hasRemovals={removedIds.length > 0} thumbnailChoice={selectedThumbnail} onThumbnail={onThumbnail} />
       ) : (
         <>
-          <button type="button" className="photo-preview" aria-label={`Enlarge ${alt}`} onClick={() => enlarge(photos[index])}>
+          <button type="button" className={enableMagnifier ? 'photo-preview inspect-photo' : 'photo-preview'} aria-label={`Enlarge ${alt}`} onClick={() => enlarge(photos[index])}>
             <img loading="lazy" src={src} alt={alt} />
           </button>
           {controls}
@@ -90,14 +104,15 @@ export default function ProductPhotoGallery({ businessId, product, removedIds = 
           <strong>{product.name}</strong>
           <button type="button" className="category-tab" onClick={() => dialog.current.close()}>Close</button>
         </div>
-        <div className="photo-viewer">
+        <div className={enableMagnifier ? 'photo-viewer with-magnifier' : 'photo-viewer'}>
           <div className="photo-original">
-            <img loading="lazy" src={src} alt={alt} onPointerMove={magnify} onPointerLeave={() => setZoom(null)} />
+            <img loading="lazy" src={src} alt={alt} onPointerMove={enableMagnifier ? magnify : undefined}
+              onPointerLeave={enableMagnifier ? () => setZoom(null) : undefined} />
           </div>
-          <div className="photo-zoom-window" aria-hidden="true">
+          {enableMagnifier && <div className="photo-zoom-window" aria-hidden="true">
             {zoom ? <img src={src} alt="" style={{ width: zoom.width, transform: `translate(-${zoom.x}%, -${zoom.y}%)` }} />
               : <span>Hover over the photo to zoom</span>}
-          </div>
+          </div>}
         </div>
         {controls}
       </dialog>}
