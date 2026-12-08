@@ -55,13 +55,15 @@ export async function getBusiness(request, response, next) {
     if (!UUID_RE.test(businessId)) return response.status(404).json({ message: 'Business not found.' });
     const userId = request.user?.sub || null;
     const result = await query(
-      `SELECT b.id, b.name, b.description, b.category, b.city, b.area, b.address,
+      `SELECT b.id, b.owner_id, u.full_name AS owner_name,
+              b.name, b.description, b.category, b.city, b.area, b.address,
               b.phone, b.email, b.website_url, b.logo_url, b.is_verified,
               (SELECT COUNT(*)::int FROM bookmarks bk WHERE bk.business_id = b.id) AS bookmark_count,
               CASE WHEN $2::uuid IS NULL THEN FALSE
                    ELSE EXISTS(SELECT 1 FROM bookmarks bk WHERE bk.business_id = b.id AND bk.customer_id = $2::uuid)
               END AS is_bookmarked
        FROM businesses b
+       LEFT JOIN users u ON u.id = b.owner_id
        WHERE b.id = $1 AND b.status = 'active'`,
       [businessId, userId],
     );

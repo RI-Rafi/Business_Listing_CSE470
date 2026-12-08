@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from './api/http.js';
+import { ChatProvider } from './context/ChatContext.jsx';
+
 const HomePage = lazy(() => import('./features/home/pages/HomePage.jsx'));
 const AuthPage = lazy(() => import('./features/auth/pages/AuthPage.jsx'));
 const ListingsPage = lazy(() => import('./features/listings/pages/ListingsPage.jsx'));
@@ -10,6 +12,7 @@ const ShopWebsitePage = lazy(() => import('./features/listings/pages/ShopWebsite
 const MapPage = lazy(() => import('./features/map-search/pages/MapPage.jsx'));
 const TrendingPage = lazy(() => import('./features/trending/pages/TrendingPage.jsx'));
 const TrendingFloatingButton = lazy(() => import('./components/TrendingFloatingButton.jsx'));
+const ShopChatWidget = lazy(() => import('./features/chat/components/ShopChatWidget.jsx'));
 const BookmarksPage = lazy(() => import('./features/bookmarks/pages/BookmarksPage.jsx'));
 const DealsPage = lazy(() => import('./features/deals/pages/DealsPage.jsx'));
 const OwnerDealsPage = lazy(() => import('./features/deals/pages/OwnerDealsPage.jsx'));
@@ -54,6 +57,7 @@ function Layout({ user, onSignOut, children }) {
         </nav>
       </header>
       <main>{children}</main>
+      <Suspense fallback={null}><ShopChatWidget /></Suspense>
       <Suspense fallback={null}><TrendingFloatingButton /></Suspense>
     </div>
   );
@@ -73,6 +77,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(Boolean(localStorage.getItem('local-listing-token')));
   const navigate = useNavigate();
+  const appLocation = useLocation();
 
   useEffect(() => {
     if (!localStorage.getItem('local-listing-token')) return;
@@ -90,36 +95,39 @@ export default function App() {
 
   function authenticated(nextUser) {
     setUser(nextUser);
-    navigate('/businesses', { replace: true });
+    const from = appLocation.state?.from;
+    navigate(typeof from === 'string' && from.startsWith('/') ? from : '/businesses', { replace: true });
   }
 
   return (
-    <Layout user={user} onSignOut={signOut}>
-      <ScrollToTop />
-      <Suspense fallback={<section className="page-section"><p>Loading page…</p></section>}><Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<AuthPage onAuthenticated={authenticated} />} />
-        <Route path="/register" element={<AuthPage onAuthenticated={authenticated} register />} />
-        <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
-        <Route path="/services" element={<ProtectedFeature user={user} loading={loading} from="/services"><MyServicesPage /></ProtectedFeature>} />
-        <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
-        <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
-        <Route path="/businesses/:businessId/website" element={<ShopWebsitePage />} />
-        <Route path="/trending" element={<TrendingPage />} />
+    <ChatProvider user={user}>
+      <Layout user={user} onSignOut={signOut}>
+        <ScrollToTop />
+        <Suspense fallback={<section className="page-section"><p>Loading page…</p></section>}><Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<AuthPage onAuthenticated={authenticated} />} />
+          <Route path="/register" element={<AuthPage onAuthenticated={authenticated} register />} />
+          <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
+          <Route path="/services" element={<ProtectedFeature user={user} loading={loading} from="/services"><MyServicesPage /></ProtectedFeature>} />
+          <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
+          <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
+          <Route path="/businesses/:businessId/website" element={<ShopWebsitePage />} />
+          <Route path="/trending" element={<TrendingPage />} />
 
-        {/* SAF-1: Map Search */}
-        <Route path="/map" element={<MapPage />} />
+          {/* SAF-1: Map Search */}
+          <Route path="/map" element={<MapPage />} />
 
-        {/* MAL-1: Bookmarks and Deals */}
-        <Route path="/bookmarks" element={<ProtectedFeature user={user} loading={loading} from="/bookmarks"><BookmarksPage /></ProtectedFeature>} />
-        <Route path="/deals" element={<DealsPage />} />
-        <Route path="/owner/deals" element={<ProtectedFeature user={user} loading={loading} from="/owner/deals"><OwnerDealsPage /></ProtectedFeature>} />
+          {/* MAL-1: Bookmarks and Deals */}
+          <Route path="/bookmarks" element={<ProtectedFeature user={user} loading={loading} from="/bookmarks"><BookmarksPage /></ProtectedFeature>} />
+          <Route path="/deals" element={<DealsPage />} />
+          <Route path="/owner/deals" element={<ProtectedFeature user={user} loading={loading} from="/owner/deals"><OwnerDealsPage /></ProtectedFeature>} />
 
-        {/* MAL-4: Notification Trash */}
-        <Route path="/notifications/trash" element={<ProtectedFeature user={user} loading={loading} from="/notifications/trash"><TrashPage /></ProtectedFeature>} />
+          {/* MAL-4: Notification Trash */}
+          <Route path="/notifications/trash" element={<ProtectedFeature user={user} loading={loading} from="/notifications/trash"><TrashPage /></ProtectedFeature>} />
 
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes></Suspense>
-    </Layout>
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes></Suspense>
+      </Layout>
+    </ChatProvider>
   );
 }

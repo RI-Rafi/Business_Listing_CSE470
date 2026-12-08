@@ -7,6 +7,7 @@ import bookmarksRouter from '../modules/bookmarks/bookmarks.routes.js';
 import dealsRouter from '../modules/deals/deals.routes.js';
 import notificationsRouter from '../modules/notifications/notifications.routes.js';
 import servicePeopleRouter from '../modules/service-people/service-people.routes.js';
+import chatRouter from '../modules/chat/chat.routes.js';
 
 const router = Router();
 
@@ -17,6 +18,7 @@ router.use('/analytics', analyticsRouter);
 router.use('/bookmarks', bookmarksRouter);
 router.use('/deals', dealsRouter);
 router.use('/notifications', notificationsRouter);
+router.use('/chat', chatRouter);
 router.use('/', servicePeopleRouter);
 
 export default router;
