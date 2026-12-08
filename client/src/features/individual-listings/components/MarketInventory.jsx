@@ -2,9 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../../../api/http.js';
 import ProductPhotoGallery, { InspectItemPhotos, ItemThumbnail } from '../../listings/components/ProductPhotoGallery.jsx';
 import { trackShopInteraction } from '../../../api/analytics.js';
+import ItemHoverMenu from '../../listings/components/ItemHoverMenu.jsx';
 
 const blank = () => ({ name: '', price: '', quantity: '', unit: 'Per Item' });
-export default function MarketInventory({ businessId, isOwner }) {
+export default function MarketInventory({
+  businessId,
+  isOwner,
+  businessName = '',
+  ownerId = '',
+  ownerName = '',
+}) {
   const [items, setItems] = useState([]); const [requests, setRequests] = useState([]);
   const [modal, setModal] = useState(false); const [mode, setMode] = useState('choose'); const [rows, setRows] = useState(Array.from({ length: 5 }, blank));
   const [query, setQuery] = useState(''); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [scanMessage, setScanMessage] = useState('');
@@ -60,7 +67,7 @@ export default function MarketInventory({ businessId, isOwner }) {
   async function decide(id,status) { try { await apiRequest(`/businesses/${businessId}/market-requests/${id}`,{method:'PATCH',body:JSON.stringify({status})}); await reload(); }catch(e){setError(e.message);} }
   const suggestions = items.slice(0,10);
   return <section className="market-inventory"><div className="market-inventory-heading"><div><p className="eyebrow">Market inventory</p><h2>Available items</h2></div><input aria-label="Search items" placeholder="Search items" value={query} onChange={(e)=>setQuery(e.target.value)}/>{isOwner&&<button className="button" onClick={()=>{setMode('choose');setModal(true);}}>List items</button>}</div>{error&&<p className="form-error">{error}</p>}{notice&&<p className="form-success" role="status">{notice}</p>}
-    <div className="market-item-grid">{items.filter((item)=>item.name.toLowerCase().includes(query.toLowerCase())).map((item)=><article className="market-item-card" key={item.id}><ItemThumbnail businessId={businessId} product={item} /><div><h3>{item.name}</h3><p>৳{Number(item.price).toFixed(2)} <span>per {item.quantity_unit}</span></p><small>{item.stock_quantity} {item.quantity_unit} available</small></div><div className="item-hover-actions" aria-label="Item options"><button type="button" className="item-hover-trigger" aria-label="Show item options">=</button><div className="item-hover-menu"><button type="button" aria-label="Share item" title="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 13v6h14v-6" /></svg></button><button type="button" aria-label="Chat about item" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></svg></button></div></div>
+    <div className="market-item-grid">{items.filter((item)=>item.name.toLowerCase().includes(query.toLowerCase())).map((item)=><article className="market-item-card" key={item.id}><ItemThumbnail businessId={businessId} product={item} /><div><h3>{item.name}</h3><p>৳{Number(item.price).toFixed(2)} <span>per {item.quantity_unit}</span></p><small>{item.stock_quantity} {item.quantity_unit} available</small></div><ItemHoverMenu businessId={businessId} businessName={businessName} ownerId={ownerId} ownerName={ownerName} product={item} onShared={(msg) => setNotice(msg)} />
       <InspectItemPhotos key={item.updated_at || item.id} businessId={businessId} product={item} />
       {isOwner?<button className="category-tab" onClick={()=>setEditingItem({...item, removedIds: []})}>Edit item</button>:<div className="request-controls"><input type="number" min="1" max={item.stock_quantity} value={customerQty[item.id]||1} onChange={(e)=>setCustomerQty({...customerQty,[item.id]:e.target.value})}/><button className="button button-small" disabled={!item.stock_quantity} onClick={()=>requestItem(item)}>Request</button></div>}</article>)}</div>
     {isOwner&&requests.length>0&&<section className="market-requests"><h3>Customer requests</h3>{requests.filter(r=>r.status==='pending').map(r=><div key={r.id}>{r.name} — {r.quantity} requested <button className="category-tab" onClick={()=>decide(r.id,'provided')}>Provide</button><button className="category-tab" onClick={()=>decide(r.id,'rejected')}>Decline</button></div>)}</section>}

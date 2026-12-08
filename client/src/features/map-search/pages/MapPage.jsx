@@ -20,8 +20,11 @@ export default function MapPage() {
   // 1. Create the map once
   useEffect(() => {
     const map = L.map(mapDiv.current).setView(DHAKA_CENTER, 12);
-    L.tileLayer(`https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${GEO_KEY}`, {
-      maxZoom: 19,
+    if (GEO_KEY) L.tileLayer(`https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${GEO_KEY}`, {
+      maxZoom: 18,
+      updateWhenIdle: true,
+      updateWhenZooming: false,
+      keepBuffer: 1,
       attribution: '© Geoapify, © OpenStreetMap contributors',
     }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
@@ -32,7 +35,7 @@ export default function MapPage() {
   // 2. Load businesses (called on first load and on every search)
   async function search(event, activeFilters = filters) {
     if (event) event.preventDefault();
-    const params = new URLSearchParams({ limit: '100' });
+    const params = new URLSearchParams({ limit: '50' });
     Object.entries(activeFilters).forEach(([key, value]) => { if (value !== '') params.set(key, value); });
     try {
       const { data } = await apiRequest(`/businesses?${params}`);

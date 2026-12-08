@@ -3,12 +3,14 @@ import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
 import { InspectItemPhotos, ItemThumbnail } from '../components/ProductPhotoGallery.jsx';
 import { isSafeHttpUrl, trackShopInteraction, trackWebsiteView } from '../../../api/analytics.js';
+import ItemHoverMenu from '../components/ItemHoverMenu.jsx';
 
 export default function ShopWebsitePage() {
   const { businessId } = useParams();
   const [business, setBusiness] = useState(null);
   const [products, setProducts] = useState([]);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     setError('');
@@ -130,6 +132,7 @@ export default function ShopWebsitePage() {
 
         <section className="shop-website-catalog">
           <h2>Featured products &amp; services</h2>
+          {notice && <p className="form-success shop-notice" role="status">{notice}</p>}
           {products.length === 0 ? (
             <p className="trending-shop-desc">No items published in this storefront catalog yet.</p>
           ) : (
@@ -137,13 +140,14 @@ export default function ShopWebsitePage() {
               {products.map((product) => (
                 <article className="directory-card" key={product.id}>
                   <ItemThumbnail businessId={business.id} product={product} />
-                  <div className="item-hover-actions" aria-label="Item options">
-                    <button type="button" className="item-hover-trigger" aria-label="Show item options">=</button>
-                    <div className="item-hover-menu">
-                      <button type="button" aria-label="Share item" title="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 13v6h14v-6" /></svg></button>
-                      <button type="button" aria-label="Chat about item" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></svg></button>
-                    </div>
-                  </div>
+                  <ItemHoverMenu
+                    businessId={business.id}
+                    businessName={business.name}
+                    ownerId={business.owner_id}
+                    ownerName={business.owner_name}
+                    product={product}
+                    onShared={(msg) => setNotice(msg)}
+                  />
                   {product.category && <p className="eyebrow">{product.category}</p>}
                   <h3>{product.name}</h3>
                   {product.description && <p>{product.description}</p>}
