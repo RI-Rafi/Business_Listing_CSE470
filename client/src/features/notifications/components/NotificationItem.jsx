@@ -1,29 +1,28 @@
 import timeAgo from '../../../utils/timeAgo.js';
-import { apiRequest } from '../../../api/http.js';
-
-export default function NotificationItem({ notification, onChanged }) {
-  async function act(method, path, decision) {
-    await apiRequest(path, { method, body: decision ? JSON.stringify({ decision }) : undefined });
-    onChanged();
-  }
+export default function NotificationItem({ notification, act }) {
+  const path = `/notifications/${notification.id}`;
+  const actions = Array.isArray(notification.data?.actions)
+    ? notification.data.actions
+    : ['accept', 'decline'];
 
   return (
     <article className={`notification-item ${notification.read_at ? '' : 'notification-unread'}`}>
       <div className="notification-copy">
+        {notification.data?.businessName && <small>{notification.data.businessName}</small>}
         <strong>{notification.title}</strong>
         <div className="notification-rich rich-text" dangerouslySetInnerHTML={{ __html: notification.message }} />
         <small>{timeAgo(notification.created_at)}</small>
       </div>
       <div className="notification-actions">
-        {!notification.read_at && <button onClick={() => act('PATCH', `/notifications/${notification.id}/read`)}>Mark read</button>}
-        {!notification.response && notification.data?.actions && (
+        {!notification.read_at && <button onClick={() => act(`${path}/read`)}>Mark read</button>}
+        {!notification.response && (
           <>
-            {notification.data.actions.includes('accept') && <button onClick={() => act('POST', `/notifications/${notification.id}/respond`, 'accept')}>Accept</button>}
-            {notification.data.actions.includes('decline') && <button onClick={() => act('POST', `/notifications/${notification.id}/respond`, 'decline')}>Decline</button>}
+            {actions.includes('accept') && <button onClick={() => act(`${path}/respond`, 'POST', 'accept')}>Accept</button>}
+            {actions.includes('decline') && <button onClick={() => act(`${path}/respond`, 'POST', 'decline')}>Decline</button>}
           </>
         )}
         {notification.response && <small>Responded: {notification.response}</small>}
-        <button onClick={() => act('PATCH', `/notifications/${notification.id}/trash`)}>Trash</button>
+        <button onClick={() => act(`${path}/trash`)}>Trash</button>
       </div>
     </article>
   );

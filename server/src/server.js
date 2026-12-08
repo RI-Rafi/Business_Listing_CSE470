@@ -1,9 +1,13 @@
 import app from './app.js';
+import { createServer } from 'node:http';
+import { attachNotificationSocket } from './modules/notifications/notification.events.js';
 import { pool } from './config/database.js';
 import { env } from './config/env.js';
 
 function start() {
-  app.listen(env.PORT, () => {
+  const server = createServer(app);
+  attachNotificationSocket(server);
+  server.listen(env.PORT, () => {
     console.log(`API listening at http://localhost:${env.PORT}`);
   });
 

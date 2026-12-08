@@ -1,31 +1,49 @@
-import { useEffect, useState } from 'react';
-import { apiRequest } from '../../../api/http.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
+import { API_URL, apiRequest } from '../../../api/http.js';
 import NotificationPanel from './NotificationPanel.jsx';
 
 export default function NotificationBell({ user }) {
   const [count, setCount] = useState(0);
   const [open, setOpen] = useState(false);
-
-  async function loadCount() {
-    if (!user) return;
-    try {
-      const { count: value } = await apiRequest('/notifications/unread-count');
-      setCount(value);
-    } catch {}
-  }
+  const [revision, setRevision] = useState(0);
+  const socket = useRef(null);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
 
   useEffect(() => {
-    loadCount();
-    const timer = window.setInterval(loadCount, 30_000);
-    return () => window.clearInterval(timer);
-  }, [user]);
+    const connection = io(new URL(API_URL, window.location.origin).origin, {
+      transports: ['websocket'],
+      auth: { token: localStorage.getItem('local-listing-token') },
+      autoConnect: false,
+    });
+    socket.current = connection;
+    connection.on('connect', refresh);
+    connection.on('inbox-changed', refresh);
+    connection.connect();
+    return () => { connection.disconnect(); socket.current = null; };
+  }, [user.id, refresh]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest('/notifications/unread-count', { signal: controller.signal })
+      .then(({ count: unread }) => { if (!controller.signal.aborted) setCount(unread); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [revision, user.id]);
+
+  function refreshIfOffline() {
+    if (!socket.current?.connected) refresh();
+  }
 
   return (
     <div className="notification-bell-wrap">
-      <button className="notification-bell" type="button" aria-label={`Notifications, ${count} unread`} onClick={() => setOpen((value) => !value)}>
-        🔔 <span>{count}</span>
+      <button className="notification-bell" type="button" aria-expanded={open} aria-label={`Notifications, ${count} unread`} onClick={() => {
+        if (!open) refreshIfOffline();
+        setOpen((value) => !value);
+      }}>
+        🔔 <span aria-live="polite">{count}</span>
       </button>
-      <NotificationPanel open={open} onClose={() => setOpen(false)} onChanged={loadCount} />
+      {open && <NotificationPanel revision={revision} onClose={() => setOpen(false)} onChanged={refreshIfOffline} />}
     </div>
   );
 }

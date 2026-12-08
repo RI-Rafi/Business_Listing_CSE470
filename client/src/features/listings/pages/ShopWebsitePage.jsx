@@ -1,29 +1,41 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
+
 import { apiRequest } from '../../../api/http.js';
 import { isSafeHttpUrl, trackShopInteraction, trackWebsiteView } from '../../../api/analytics.js';
 import ItemHoverMenu from '../components/ItemHoverMenu.jsx';
 
 export default function ShopWebsitePage() {
   const { businessId } = useParams();
+  const { hash } = useLocation();
   const [business, setBusiness] = useState(null);
   const [products, setProducts] = useState([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
+    const controller = new AbortController();
     setError('');
-    apiRequest(`/businesses/${businessId}`)
+    setCatalogLoaded(false);
+    apiRequest(`/businesses/${businessId}`, { signal: controller.signal })
       .then(({ business: value }) => {
         setBusiness(value);
         trackWebsiteView(value.id, 'shop_website', 'virtual_shop_website');
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => { if (!controller.signal.aborted) setError(e.message); });
 
-    apiRequest(`/businesses/${businessId}/products`)
-      .then(({ data }) => setProducts(data))
-      .catch(() => {});
+    apiRequest(`/businesses/${businessId}/products`, { signal: controller.signal })
+      .then(({ data }) => { setProducts(data); setCatalogLoaded(true); })
+      .catch((e) => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
   }, [businessId]);
+
+  useEffect(() => {
+    if (business?.id === businessId && catalogLoaded && hash.startsWith('#item-')) {
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' });
+    }
+  }, [business?.id, businessId, catalogLoaded, hash]);
 
   if (error) {
     return (
@@ -132,12 +144,21 @@ export default function ShopWebsitePage() {
         <section className="shop-website-catalog">
           <h2>Featured products &amp; services</h2>
           {notice && <p className="form-success shop-notice" role="status">{notice}</p>}
+
+          {catalogLoaded && hash.startsWith('#item-') && !products.some((item) => hash === `#item-${item.id}`) && (
+            <p role="status">The shared item is no longer available.</p>
+          )}
           {products.length === 0 ? (
             <p className="trending-shop-desc">No items published in this storefront catalog yet.</p>
           ) : (
             <div className="directory-grid">
               {products.map((product) => (
-                <article className="directory-card" key={product.id}>
+                <article
+                  className="directory-card"
+                  key={product.id}
+                  id={`item-${product.id}`}
+                  aria-current={hash === `#item-${product.id}` ? 'location' : undefined}
+                >
                   <ItemHoverMenu
                     businessId={business.id}
                     businessName={business.name}
