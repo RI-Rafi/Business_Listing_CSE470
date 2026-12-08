@@ -181,6 +181,17 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
 .item-hover-actions:hover .item-hover-menu, .item-hover-actions:focus-within .item-hover-menu, .item-hover-actions.is-open .item-hover-menu { max-height: 5.5rem; opacity: 1; transform: translateY(0); }
 .item-hover-menu button:hover { background: #edf4ff; border-color: var(--blue); color: var(--blue); }
 .item-hover-menu svg { fill: none; height: 1rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; width: 1rem; }
+.share-item-dialog { border: 1px solid var(--line); border-radius: 1rem; color: var(--ink); padding: 1.5rem; width: min(28rem, 92vw); }
+.share-item-dialog::backdrop { background: rgba(15,30,52,.52); }
+.share-item-dialog h2 { overflow-wrap: anywhere; }
+.share-item-dialog label { display: grid; font-weight: 600; gap: .4rem; }
+.share-item-dialog input { border: 1px solid var(--line); border-radius: .4rem; padding: .6rem; width: 100%; }
+.share-item-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.shop-website-catalog [aria-current="location"] { outline: 3px solid var(--blue); scroll-margin-top: 6rem; }
+.shop-notification-form { margin: 1rem 0; }
+.shop-notification-form summary { color: var(--blue); cursor: pointer; font-weight: 700; }
+.shop-notification-form form { margin-top: .7rem; }
+.shop-notification-form p { margin: 0; }
 .owner-product-manager { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
 .owner-product-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem; }
 .owner-product-list { display: grid; gap: .75rem; margin-top: .8rem; }

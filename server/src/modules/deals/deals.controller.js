@@ -1,29 +1,5 @@
-import { pool, query } from '../../config/database.js';
-import { sanitizeRichText } from '../notifications/notification.service.js';
-
-function plainText(value) {
-  return String(value ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
-}
-
-async function notifyBookmarkedCustomers(client, deal, businessName) {
-  const customers = await client.query(
-    'SELECT customer_id FROM bookmarks WHERE business_id = $1',
-    [deal.business_id],
-  );
-  for (const { customer_id } of customers.rows) {
-    await client.query(
-      `INSERT INTO notifications (user_id, type, title, message, data)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [
-        customer_id,
-        deal.kind === 'restock' ? 'restock' : 'deal',
-        deal.kind === 'restock' ? `${businessName} restocked an item` : `${businessName} added a deal`,
-        sanitizeRichText(deal.description || `${deal.title} is available now.`),
-        JSON.stringify({ businessId: deal.business_id, dealId: deal.id, kind: deal.kind }),
-      ],
-    );
-  }
-}
+import { query } from '../../config/database.js';
+import { sanitizeRichText, withNotificationTransaction } from '../notifications/notification.service.js';
 
 function validateDeal(body) {
   const kind = body.kind ?? 'deal';
@@ -81,55 +57,57 @@ export async function listMyDeals(request, response, next) {
 }
 
 export async function createDeal(request, response, next) {
-  const client = await pool.connect();
   try {
     const invalid = validateDeal(request.body);
     if (invalid) return response.status(400).json({ message: invalid });
     const { businessId, productId = null, kind = 'deal', title, description = '', discountPercent = null, originalPrice = null, salePrice = null, expiresAt = null } = request.body;
 
-    await client.query('BEGIN');
-    const business = await client.query(
-      'SELECT id, name FROM businesses WHERE id = $1 AND owner_id = $2',
-      [businessId, request.user.sub],
-    );
-    if (!business.rowCount) {
-      await client.query('ROLLBACK');
-      return response.status(404).json({ message: 'Business not found or you do not own it.' });
-    }
-    if (productId) {
-      const product = await client.query(
-        'SELECT id FROM products WHERE id = $1 AND business_id = $2 AND is_active = TRUE',
-        [productId, businessId],
+    const deal = await withNotificationTransaction(async (client, writer) => {
+      const business = await client.query(
+        'SELECT id, name FROM businesses WHERE id = $1 AND owner_id = $2',
+        [businessId, request.user.sub],
       );
-      if (!product.rowCount) {
-        await client.query('ROLLBACK');
-        return response.status(400).json({ message: 'Product does not belong to this business.' });
+      if (!business.rowCount) {
+        throw Object.assign(new Error('Business not found or you do not own it.'), { status: 404 });
       }
-    }
+      if (productId) {
+        const product = await client.query(
+          'SELECT id FROM products WHERE id = $1 AND business_id = $2 AND is_active = TRUE',
+          [productId, businessId],
+        );
+        if (!product.rowCount) {
+          throw Object.assign(new Error('Product does not belong to this business.'), { status: 400 });
+        }
+      }
 
-    const result = await client.query(
-      `INSERT INTO deals (business_id, product_id, kind, title, description, discount_percent, original_price, sale_price, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING *`,
-      [
-        businessId,
-        productId,
-        kind,
-        title.trim(),
-        sanitizeRichText(description),
-        discountPercent === '' || discountPercent === null ? null : Number(discountPercent),
-        originalPrice === '' || originalPrice === null ? null : Number(originalPrice),
-        salePrice === '' || salePrice === null ? null : Number(salePrice),
-        expiresAt || null,
-      ],
-    );
-    await notifyBookmarkedCustomers(client, result.rows[0], business.rows[0].name);
-    await client.query('COMMIT');
-    response.status(201).json({ deal: result.rows[0] });
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    next(error);
-  } finally { client.release(); }
+      const result = await client.query(
+        `INSERT INTO deals (business_id, product_id, kind, title, description, discount_percent, original_price, sale_price, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING *`,
+        [
+          businessId,
+          productId,
+          kind,
+          title.trim(),
+          sanitizeRichText(description),
+          discountPercent === '' || discountPercent === null ? null : Number(discountPercent),
+          originalPrice === '' || originalPrice === null ? null : Number(originalPrice),
+          salePrice === '' || salePrice === null ? null : Number(salePrice),
+          expiresAt || null,
+        ],
+      );
+      const saved = result.rows[0];
+      const businessName = business.rows[0].name;
+      await writer.notifySubscribers({
+        businessId, type: kind,
+        title: kind === 'restock' ? `${businessName} restocked an item` : `${businessName} added a deal`,
+        message: saved.description || `${saved.title} is available now.`,
+        data: { dealId: saved.id, kind },
+      });
+      return saved;
+    });
+    response.status(201).json({ deal });
+  } catch (error) { next(error); }
 }
 
 export async function updateDeal(request, response, next) {
