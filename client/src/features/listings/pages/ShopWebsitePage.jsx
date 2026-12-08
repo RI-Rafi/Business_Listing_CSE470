@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
+import { InspectItemPhotos } from '../components/ProductPhotoGallery.jsx';
 import { isSafeHttpUrl, trackShopInteraction, trackWebsiteView } from '../../../api/analytics.js';
 
 export default function ShopWebsitePage() {
@@ -148,6 +149,7 @@ export default function ShopWebsitePage() {
                   <p>
                     <strong>৳{Number(product.price)}</strong> · Stock: {product.stock_quantity}
                   </p>
+                  <InspectItemPhotos businessId={business.id} product={product} />
                 </article>
               ))}
             </div>

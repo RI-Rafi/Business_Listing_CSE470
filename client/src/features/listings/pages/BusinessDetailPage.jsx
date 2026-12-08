@@ -9,6 +9,7 @@ import {
 } from '../../../api/analytics.js';
 import MarketInventory from '../../individual-listings/components/MarketInventory.jsx';
 import ServicePeople from '../../services/components/ServicePeople.jsx';
+import ProductPhotoGallery from '../components/ProductPhotoGallery.jsx';
 
 const RECOMMENDED_STORAGE_KEY = 'local-listing-recommended-shops';
 
@@ -296,9 +297,11 @@ export default function BusinessDetailPage() {
                     type="button"
                     className="category-tab"
                     onClick={() => inspectProduct(p)}
+                    aria-expanded={isSelected}
                   >
                     {isSelected ? 'Viewing details ✓' : 'Inspect item'}
                   </button>
+                  {isSelected && <ProductPhotoGallery businessId={business.id} product={p} />}
                   {!isOwner && (
                     <div className="product-request-controls">
                       <label>Quantity<input type="number" min="1" step="1" value={requestQuantities[p.id] || 1} onChange={(event) => setRequestQuantities((current) => ({ ...current, [p.id]: event.target.value }))} /></label>

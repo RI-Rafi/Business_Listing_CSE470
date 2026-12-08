@@ -27,6 +27,22 @@ Create an owner account at `/register`, then sign in to open `/listings`. The li
 
 The supplied Neon connection is stored only in the ignored `server/.env`. For another machine, copy `server/.env.example` to `server/.env`, then set `DATABASE_URL` and a strong `JWT_SECRET`.
 
+## Storing item photos
+
+From the repository root, run `npm ci` and then `npm run db:migrate` with
+`DATABASE_URL` in `server/.env` pointing to your PostgreSQL database. The
+database role must be able to create tables. Migration
+`006_product_photos.sql` creates `product_photos`. Each row holds the original
+image bytes in `image_data` (PostgreSQL `BYTEA`), its MIME type, and a position
+from 1 to 3. The product ID links each photo to its item and shop. Deleting
+the item also removes its photos.
+
+Owners can use **My Listings → List an item → Add a photo**, or **Edit item**
+to add photos later. To remove a saved photo, select **Remove** under its thumbnail
+and save the item. Cancel discards the selection. Select JPEG, PNG or WebP files up to 8 MiB and 64
+megapixels each. Visitors can use **Inspect item** to browse and download the
+originals. Clicking a photo opens the enlarged viewer with hover zoom on desktop.
+
 ## Folder structure
 
 ```text

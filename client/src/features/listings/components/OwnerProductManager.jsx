@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { apiRequest } from '../../../api/http.js';
+import ProductPhotoPicker, { productFormData } from './ProductPhotoPicker.jsx';
+import ProductPhotoGallery from './ProductPhotoGallery.jsx';
 
 export default function OwnerProductManager({ businessId }) {
   const [open, setOpen] = useState(false);
@@ -9,6 +11,10 @@ export default function OwnerProductManager({ businessId }) {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [newPhotos, setNewPhotos] = useState([]);
+  const [editPhotos, setEditPhotos] = useState([]);
+  const [removedIds, setRemovedIds] = useState([]);
+  const [saving, setSaving] = useState(false);
   const [newItem, setNewItem] = useState({ name: '', description: '', price: '', stockQuantity: '0', category: '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -54,6 +60,8 @@ export default function OwnerProductManager({ businessId }) {
   }
 
   function startEdit(product) {
+    setRemovedIds([]);
+    setEditPhotos([]);
     setAdding(false);
     setEditingId(product.id);
     setForm({
@@ -69,38 +77,35 @@ export default function OwnerProductManager({ businessId }) {
 
   async function saveNewItem(event) {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     setNotice('');
     try {
       const { product } = await apiRequest(`/businesses/${businessId}/products`, {
         method: 'POST',
-        body: JSON.stringify({
-          ...newItem,
-          price: Number(newItem.price),
-          stockQuantity: Number(newItem.stockQuantity),
-        }),
+        body: productFormData(newItem, newPhotos),
       });
       setProducts((current) => [product, ...current]);
       setNewItem({ name: '', description: '', price: '', stockQuantity: '0', category: '' });
       setAdding(false);
+      setNewPhotos([]);
       setNotice('Item listed.');
     } catch (requestError) {
       setError(requestError.message);
-    }
+    } finally { setSaving(false); }
   }
 
   async function saveEdit(event) {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     setNotice('');
     try {
       const { product } = await apiRequest(`/businesses/${businessId}/products/${editingId}`, {
         method: 'PUT',
-        body: JSON.stringify({
-          ...form,
-          price: Number(form.price),
-          stockQuantity: Number(form.stockQuantity),
-        }),
+        body: productFormData({ ...form, removePhotoIds: removedIds.join(',') }, editPhotos),
       });
       setProducts((current) => current.map((item) => item.id === product.id ? product : item));
       setEditingId(null);
@@ -108,7 +113,7 @@ export default function OwnerProductManager({ businessId }) {
       setNotice('Item updated.');
     } catch (requestError) {
       setError(requestError.message);
-    }
+    } finally { setSaving(false); }
   }
 
   return (
@@ -133,7 +138,8 @@ export default function OwnerProductManager({ businessId }) {
               <label>Price (BDT)<input required type="number" min="0" step="0.01" value={newItem.price} onChange={(event) => setNewItem({ ...newItem, price: event.target.value })} /></label>
               <label>Quantity<input required type="number" min="0" step="1" value={newItem.stockQuantity} onChange={(event) => setNewItem({ ...newItem, stockQuantity: event.target.value })} /></label>
               <label>Category<input maxLength="100" value={newItem.category} onChange={(event) => setNewItem({ ...newItem, category: event.target.value })} /></label>
-              <button className="button button-small">Save item</button>
+              <ProductPhotoPicker photos={newPhotos} onChange={setNewPhotos} />
+              <button className="button button-small" disabled={saving}>{saving ? 'Saving…' : 'Save item'}</button>
               <button type="button" className="category-tab" onClick={() => setAdding(false)}>Cancel</button>
             </form>
           )}
@@ -146,7 +152,10 @@ export default function OwnerProductManager({ businessId }) {
                   <label>Price (BDT)<input required type="number" min="0" step="0.01" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} /></label>
                   <label>Quantity<input required type="number" min="0" step="1" value={form.stockQuantity} onChange={(event) => setForm({ ...form, stockQuantity: event.target.value })} /></label>
                   <label>Category<input maxLength="100" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} /></label>
-                  <button className="button button-small">Save item</button>
+                  <ProductPhotoGallery businessId={businessId} product={product} removedIds={removedIds}
+                    onRemove={id => setRemovedIds(current => [...current, id])} />
+                  <ProductPhotoPicker photos={editPhotos} onChange={setEditPhotos} savedCount={Math.max(0, product.photo_count - removedIds.length)} />
+                  <button className="button button-small" disabled={saving}>{saving ? 'Saving…' : 'Save item'}</button>
                   <button type="button" className="category-tab" onClick={() => { setEditingId(null); setForm(null); }}>Cancel</button>
                 </form>
               ) : (
@@ -158,6 +167,9 @@ export default function OwnerProductManager({ businessId }) {
                   </div>
                   <button type="button" className="category-tab" onClick={() => startEdit(product)}>Edit item</button>
                 </div>
+              )}
+              {editingId !== product.id && product.photo_count > 0 && (
+                <ProductPhotoGallery businessId={businessId} product={product} />
               )}
             </article>
           ))}

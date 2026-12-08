@@ -1,5 +1,6 @@
 import { findBusinesses } from './business.repository.js';
 import { pool, query } from '../../config/database.js';
+import { saveProductWithPhotos } from './product-photos.js';
 import { randomUUID } from 'node:crypto';
 import { geocodeDhaka } from './geocode.js';
 import { recordAnalyticsEvents } from '../analytics/analytics.repository.js';
@@ -161,7 +162,8 @@ async function ownedBusiness(businessId, userId) {
 export async function listMyProducts(request, response, next) {
   try {
     const result = await query(
-      `SELECT id, name, description, price, stock_quantity, category, created_at
+      `SELECT id, name, description, price, stock_quantity, category, created_at,
+              (SELECT COUNT(*)::int FROM product_photos WHERE product_id = products.id) AS photo_count
        FROM products WHERE business_id = $1 AND is_active = TRUE ORDER BY created_at DESC`,
       [request.params.businessId],
     );
@@ -179,11 +181,12 @@ export async function createProduct(request, response, next) {
       return response.status(400).json({ message: 'Enter a product name, a valid price, and a whole-number quantity.' });
     }
     const slugBase = name.trim().toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 140) || 'item';
-    const result = await query(
+    const result = await saveProductWithPhotos(
       `INSERT INTO products (business_id, name, slug, description, price, stock_quantity, category)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id, name, description, price, stock_quantity, category, created_at`,
       [request.params.businessId, name.trim(), `${slugBase}-${randomUUID().slice(0, 8)}`, String(description).slice(0, 2000), parsedPrice, parsedStock, String(category).slice(0, 100)],
+      request.files,
     );
     response.status(201).json({ product: result.rows[0] });
   } catch (error) { next(error); }
@@ -207,12 +210,14 @@ export async function updateProduct(request, response, next) {
       return response.status(400).json({ message: 'Enter a valid item name, price, and whole-number quantity.' });
     }
 
-    const result = await query(
+    const result = await saveProductWithPhotos(
       `UPDATE products
        SET name=$1, description=$2, price=$3, stock_quantity=$4, category=$5, updated_at=NOW()
        WHERE id=$6 AND business_id=$7 AND is_active=TRUE
        RETURNING id, name, description, price, stock_quantity, category, created_at`,
       [name.trim(), description.slice(0, 2000), parsedPrice, parsedStock, category.slice(0, 100), request.params.productId, request.params.businessId],
+      request.files,
+      request.body.removePhotoIds,
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Item not found.' });
     response.json({ product: result.rows[0] });
@@ -251,7 +256,11 @@ export async function updateMarketItem(req,res,next) {
   try { if (!(await ownsBusiness(req.params.businessId,req.user.sub))) return res.status(404).json({message:'Market business not found.'});
     const {name,price,quantity,unit}=req.body;
     if(typeof name!=='string'||!name.trim()||!Number.isFinite(Number(price))||Number(price)<0||!Number.isInteger(Number(quantity))||Number(quantity)<0||!['Dozen','KG','Per Item'].includes(unit)) return res.status(400).json({message:'Check item details.'});
-    const r=await query('UPDATE products SET name=$1,price=$2,stock_quantity=$3,quantity_unit=$4,updated_at=NOW() WHERE id=$5 AND business_id=$6 RETURNING id,name,price,stock_quantity,quantity_unit,currency',[name.trim(),Number(price),Number(quantity),unit,req.params.itemId,req.params.businessId]);
+    const r = await saveProductWithPhotos(
+      'UPDATE products SET name=$1,price=$2,stock_quantity=$3,quantity_unit=$4,updated_at=NOW() WHERE id=$5 AND business_id=$6 RETURNING id,name,price,stock_quantity,quantity_unit,currency,updated_at',
+      [name.trim(), Number(price), Number(quantity), unit, req.params.itemId, req.params.businessId],
+      [], req.body.removePhotoIds,
+    );
     if(!r.rowCount)return res.status(404).json({message:'Item not found.'}); res.json({item:r.rows[0]});
   } catch(e){next(e);}
 }
