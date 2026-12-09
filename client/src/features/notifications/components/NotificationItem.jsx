@@ -1,4 +1,5 @@
 import timeAgo from '../../../utils/timeAgo.js';
+import { Link } from 'react-router-dom';
 export default function NotificationItem({ notification, act }) {
   const path = `/notifications/${notification.id}`;
   const actions = Array.isArray(notification.data?.actions)
@@ -14,6 +15,7 @@ export default function NotificationItem({ notification, act }) {
         <small>{timeAgo(notification.created_at)}</small>
       </div>
       <div className="notification-actions">
+        {notification.type === 'service_booking' && notification.data?.businessId && <Link className="button button-small" to={`/services?businessId=${notification.data.businessId}`}>Open service page</Link>}
         {!notification.read_at && <button onClick={() => act(`${path}/read`)}>Mark read</button>}
         {!notification.response && (
           <>

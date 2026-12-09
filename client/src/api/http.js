@@ -4,6 +4,7 @@ export async function apiRequest(path, options = {}) {
   const token = localStorage.getItem('local-listing-token');
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
+    cache: 'no-store',
     headers: {
       ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
