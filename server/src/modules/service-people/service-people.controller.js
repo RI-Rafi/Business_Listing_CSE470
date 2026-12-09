@@ -6,20 +6,31 @@ async function isOwner(businessId, userId) {
   return result.rowCount > 0;
 }
 
+async function expirePendingBookings(filter, params) {
+  const expired = await query(
+    `UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL,
+     booking_expires_at=NULL, booking_accepted_at=NULL WHERE status='booked' AND booking_expires_at<=NOW() AND ${filter} RETURNING id`, params);
+  if (expired.rowCount) {
+    await query(`UPDATE notifications SET is_deleted=TRUE, deleted_at=NOW(), read_at=COALESCE(read_at,NOW())
+      WHERE type='service_booking' AND data->>'servicePersonId'=ANY($1::text[])`, [expired.rows.map((row) => row.id)]);
+  }
+}
+
 export async function listMyServicePeople(req, res, next) {
   try {
-    const result = await query(`SELECT sp.id,sp.service_name,sp.seat_number,sp.status,sp.status_until,sp.accepted_at,b.id AS business_id,b.name AS business_name,b.category,b.city FROM business_service_people sp JOIN businesses b ON b.id=sp.business_id WHERE sp.user_id=$1 ORDER BY sp.created_at DESC`, [req.user.sub]);
+    await expirePendingBookings('user_id=$1', [req.user.sub]);
+    const result = await query(`SELECT sp.id,sp.service_name,sp.seat_number,sp.status,sp.status_until,sp.booking_expires_at,sp.booking_accepted_at,sp.accepted_at,b.id AS business_id,b.name AS business_name,b.category,b.city FROM business_service_people sp JOIN businesses b ON b.id=sp.business_id WHERE sp.user_id=$1 ORDER BY sp.created_at DESC`, [req.user.sub]);
     res.json({ data: result.rows });
   } catch (error) { next(error); }
 }
 
 export async function getServicePeople(req, res, next) {
   try {
-    const rows = await query(
-      `UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL
-       WHERE business_id=$1 AND status IN ('busy','break') AND status_until <= NOW()`, [req.params.businessId]);
+    await expirePendingBookings('business_id=$1', [req.params.businessId]);
+    await query(`UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL WHERE business_id=$1 AND status IN ('busy','break') AND status_until<=NOW()`, [req.params.businessId]);
     const result = await query(
-      `SELECT sp.id, sp.service_name, sp.seat_number, sp.status, sp.status_until,
+      `SELECT sp.id, sp.service_name, sp.seat_number, sp.status, sp.status_until, sp.booking_expires_at, sp.booking_accepted_at, sp.service_duration_minutes,
+              CASE WHEN b.owner_id=$2::uuid THEN sp.hourly_wage ELSE NULL END AS hourly_wage,
               u.full_name AS name, (sp.user_id=$2::uuid) AS is_self,
               (sp.status='booked' AND sp.customer_id=$2::uuid) AS booked_by_me,
               CASE WHEN b.owner_id=$2::uuid THEN u.email ELSE NULL END AS email
@@ -47,7 +58,7 @@ export async function configureServicePeople(req, res, next) {
 
 export async function assignServicePerson(req, res, next) {
   try {
-    const { serviceName, email, seatNumber = null } = req.body;
+    const { serviceName, email, seatNumber = null, serviceDurationMinutes = 20, hourlyWage = 0 } = req.body;
     if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
     if (typeof serviceName !== 'string' || !serviceName.trim()) return res.status(400).json({ message: 'Add a service person name.' });
     const user = await query(`SELECT id, full_name FROM users WHERE LOWER(email)=LOWER($1) AND is_active=TRUE`, [String(email || '').trim()]);
@@ -69,9 +80,9 @@ export async function assignServicePerson(req, res, next) {
         [user.rows[0].id, req.params.businessId],
       );
       const added = await client.query(
-        `INSERT INTO business_service_people (business_id,user_id,service_name,seat_number)
-         VALUES ($1,$2,$3,$4) ON CONFLICT (business_id,user_id) DO UPDATE SET service_name=EXCLUDED.service_name, seat_number=EXCLUDED.seat_number, accepted_at=NULL, status='pending'
-         RETURNING id`, [req.params.businessId, user.rows[0].id, serviceName.trim().slice(0,100), seatNumber]);
+        `INSERT INTO business_service_people (business_id,user_id,service_name,seat_number,service_duration_minutes,hourly_wage)
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (business_id,user_id) DO UPDATE SET service_name=EXCLUDED.service_name, seat_number=EXCLUDED.seat_number, service_duration_minutes=EXCLUDED.service_duration_minutes, hourly_wage=EXCLUDED.hourly_wage, accepted_at=NULL, status='pending'
+         RETURNING id`, [req.params.businessId, user.rows[0].id, serviceName.trim().slice(0,100), seatNumber, Math.max(1,Math.min(480,Number(serviceDurationMinutes)||20)), Math.max(0,Number(hourlyWage)||0)]);
       await writer.createNotification({
         userId: user.rows[0].id, type: 'service_person_invitation', title: 'Service person invitation',
         message: `You have been invited to provide ${serviceName.trim()} at ${shop.rows[0].name}.`,
@@ -103,33 +114,98 @@ export async function acceptServicePerson(req, res, next) {
   } catch (error) { next(error); }
 }
 
+export async function removeServicePerson(req, res, next) {
+  try {
+    if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
+    const result = await query('DELETE FROM business_service_people WHERE id=$1 AND business_id=$2 RETURNING id', [req.params.id, req.params.businessId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Service person not found.' });
+    res.json({ removed: true });
+  } catch (error) { next(error); }
+}
+
+export async function getServicePersonStatistics(req, res, next) {
+  try {
+    if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
+    const assignment = await query('SELECT user_id,hourly_wage FROM business_service_people WHERE id=$1 AND business_id=$2', [req.params.id, req.params.businessId]);
+    if (!assignment.rowCount) return res.status(404).json({ message: 'Service person not found.' });
+    const result = await query(`SELECT customer_name,worked_minutes,started_at,ended_at,ROUND($3::numeric*worked_minutes/60.0,2) AS wage FROM service_person_work_sessions WHERE business_id=$1 AND service_person_user_id=$2 AND started_at>=date_trunc('month',NOW()) AND started_at<date_trunc('month',NOW())+INTERVAL '1 month' ORDER BY started_at DESC`, [req.params.businessId, assignment.rows[0].user_id, assignment.rows[0].hourly_wage]);
+    const totalMinutes = result.rows.reduce((sum, row) => sum + Number(row.worked_minutes), 0);
+    const hourlyWage = Number(assignment.rows[0].hourly_wage);
+    const monthlyWage = hourlyWage * totalMinutes / 60;
+    res.json({ data: result.rows, totalMinutes, hourlyWage, monthlyWage: Number(monthlyWage.toFixed(2)) });
+  } catch (error) { next(error); }
+}
+
+export async function updateServicePersonWage(req, res, next) {
+  try {
+    if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
+    const wage = Number(req.body.hourlyWage);
+    if (!Number.isFinite(wage) || wage < 0) return res.status(400).json({ message: 'Enter a valid hourly wage.' });
+    const result = await query('UPDATE business_service_people SET hourly_wage=$1 WHERE id=$2 AND business_id=$3 RETURNING hourly_wage', [wage, req.params.id, req.params.businessId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Service person not found.' });
+    res.json({ hourlyWage: result.rows[0].hourly_wage });
+  } catch (error) { next(error); }
+}
+
 export async function bookServicePerson(req, res, next) {
   try {
     await withNotificationTransaction(async (client, writer) => {
       const { rows } = await client.query(
-        `UPDATE business_service_people SET status='booked', customer_id=$1, status_until=NULL
-         WHERE id=$2 AND accepted_at IS NOT NULL AND status='available' AND user_id<>$1 RETURNING id,user_id,service_name`, [req.user.sub, req.params.id]);
+        `UPDATE business_service_people SET status='booked', customer_id=$1, status_until=NULL, booking_expires_at=NOW()+INTERVAL '2 minutes', booking_accepted_at=NULL
+         WHERE id=$2 AND accepted_at IS NOT NULL AND status='available' AND user_id<>$1 RETURNING id,user_id,service_name,business_id`, [req.user.sub, req.params.id]);
       if (!rows.length) throw Object.assign(new Error('This service person is no longer available.'), { status: 409 });
       await writer.createNotification({
         userId: rows[0].user_id, type: 'service_booking', title: 'Customer booked your service',
         message: `A customer booked your ${rows[0].service_name} service. Mark them present when they arrive.`,
-        data: { servicePersonId: rows[0].id },
+        data: { servicePersonId: rows[0].id, businessId: rows[0].business_id, actions: ['open_service'] },
       });
     });
     res.json({ booked: true });
   } catch (error) { next(error); }
 }
 
+export async function acceptServiceBooking(req, res, next) {
+  try {
+    const result = await query(`UPDATE business_service_people SET booking_accepted_at=NOW(), booking_expires_at=NULL WHERE id=$1 AND user_id=$2 AND status='booked' AND booking_expires_at>NOW() RETURNING id`, [req.params.id, req.user.sub]);
+    if (!result.rowCount) {
+      await expirePendingBookings('id=$1 AND user_id=$2', [req.params.id, req.user.sub]);
+      return res.status(410).json({ message: 'This booking expired or is no longer waiting. The seat is available again.' });
+    }
+    res.json({ accepted: true });
+  } catch (error) { next(error); }
+}
+
 export async function updateServicePersonStatus(req, res, next) {
   try {
-    const { status, minutes } = req.body;
+    const { status, minutes, remainingSeconds } = req.body;
     if (!['present','absent','break','available'].includes(status)) return res.status(400).json({ message: 'Invalid service status.' });
     const duration = Math.max(1, Math.min(480, Number(minutes) || (status === 'break' ? 30 : 20)));
     const mapped = status === 'present' ? 'busy' : status;
+    if (status === 'available') {
+      const completed = await query(
+        `UPDATE business_service_people SET status='available', status_until=NULL, customer_id=NULL,
+         booking_expires_at=NULL, booking_accepted_at=NULL WHERE id=$1 AND user_id=$2
+         RETURNING id,status,status_until`, [req.params.id, req.user.sub]);
+      if (!completed.rowCount) return res.status(404).json({ message: 'Service person not found.' });
+      return res.json({ servicePerson: completed.rows[0] });
+    }
+    if (status === 'present') {
+      const seconds = Math.max(1, Math.min(28_800, Number(remainingSeconds) || duration * 60));
+      const started = await query(
+        `UPDATE business_service_people SET status='busy', status_until=NOW()+($1::int * INTERVAL '1 second'),
+         service_started_at=CASE WHEN status='booked' THEN NOW() ELSE service_started_at END,
+         booking_expires_at=NULL WHERE id=$2 AND user_id=$3
+         AND ((status='booked' AND booking_accepted_at IS NOT NULL) OR status='busy')
+         RETURNING id,status,status_until`, [seconds, req.params.id, req.user.sub]);
+      if (!started.rowCount) return res.status(409).json({ message: 'Accept the customer booking before marking them present.' });
+      return res.json({ servicePerson: started.rows[0] });
+    }
     const until = ['present','break'].includes(status) ? new Date(Date.now() + duration * 60000) : null;
     const result = await query(
       `UPDATE business_service_people SET status=$1, status_until=$2,
-       customer_id=CASE WHEN $1 IN ('available','absent') THEN NULL ELSE customer_id END
+       customer_id=CASE WHEN $1 IN ('available','absent') THEN NULL ELSE customer_id END,
+       booking_expires_at=CASE WHEN $1 IN ('available','absent','busy') THEN NULL ELSE booking_expires_at END,
+       booking_accepted_at=CASE WHEN $1 IN ('available','absent') THEN NULL ELSE booking_accepted_at END
        WHERE id=$3 AND user_id=$4 RETURNING id,status,status_until`, [mapped, until, req.params.id, req.user.sub]);
     if (!result.rowCount) return res.status(404).json({ message: 'Service person not found.' });
     res.json({ servicePerson: result.rows[0] });
