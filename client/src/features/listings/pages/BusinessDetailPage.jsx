@@ -11,6 +11,8 @@ import MarketInventory from '../../individual-listings/components/MarketInventor
 import ServicePeople from '../../services/components/ServicePeople.jsx';
 import ProductPhotoGallery, { InspectItemButton, ItemThumbnail } from '../components/ProductPhotoGallery.jsx';
 import ItemHoverMenu from '../components/ItemHoverMenu.jsx';
+import ShopNotificationForm from '../../notifications/components/ShopNotificationForm.jsx';
+import ShareBusinessButton from '../components/ShareBusinessButton.jsx';
 
 const RECOMMENDED_STORAGE_KEY = 'local-listing-recommended-shops';
 
@@ -131,21 +133,6 @@ export default function BusinessDetailPage() {
     }
   }
 
-  async function handleShare() {
-    if (!business) return;
-    trackShopInteraction(business.id, 'share');
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(window.location.href);
-        setNotice('Virtual shop link copied to clipboard.');
-      } else {
-        setNotice('Share interaction recorded.');
-      }
-    } catch {
-      setNotice('Share interaction recorded.');
-    }
-  }
-
   function inspectProduct(product) {
     setSelectedProductId((current) => (current === product.id ? null : product.id));
     if (business) {
@@ -216,15 +203,19 @@ export default function BusinessDetailPage() {
             type="button"
             className={`shop-action-pill${isBookmarked ? ' is-active' : ''}`}
             onClick={toggleBookmark}
+            title="Save this shop to receive its notifications"
             disabled={bookmarkPending}
             aria-pressed={isBookmarked}
           >
             {isBookmarked ? 'Saved' : 'Save shop'} ({bookmarkCount})
           </button>
         )}
-        <button type="button" className="shop-action-pill" onClick={handleShare}>
-          Share shop
-        </button>
+        <ShareBusinessButton
+          businessId={business.id}
+          businessName={business.name}
+          onCopy={() => trackShopInteraction(business.id, 'share')}
+          onEmail={() => trackShopInteraction(business.id, 'share', { channel: 'email' })}
+        />
         {hasWebsite ? (
           <a
             className="button button-small"
@@ -269,6 +260,9 @@ export default function BusinessDetailPage() {
         </p>
       )}
 
+      {localStorage.getItem('local-listing-token') && (
+        <ShopNotificationForm key={`${business.id}-${isOwner}`} businessId={business.id} isOwner={isOwner} />
+      )}
       {supportsIndividualItems ? (
         <MarketInventory
           businessId={business.id}

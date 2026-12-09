@@ -4,7 +4,7 @@ import { saveProductWithPhotos } from './product-photos.js';
 import { randomUUID } from 'node:crypto';
 import { geocodeDhaka } from './geocode.js';
 import { recordAnalyticsEvents } from '../analytics/analytics.repository.js';
-import { sanitizeRichText } from '../notifications/notification.service.js';
+import { registerNotificationResponseHandler, withNotificationTransaction } from '../notifications/notification.service.js';
 
 function normalizeWebsiteUrl(value) {
   if (typeof value !== 'string') return { valid: true, url: null };
@@ -85,6 +85,9 @@ export async function createBusiness(request, response, next) {
       return response.status(400).json({ message: 'Add a business name and category to continue.' });
     }
     if (!validBusinessThumbnail(request.body.thumbnail)) return response.status(400).json({ message: 'Choose a valid directory thumbnail.' });
+    const serviceRequired = Boolean(request.body.servicePersonRequired);
+    const seatCount = Math.max(0, Math.min(100, Number(request.body.seatCount) || 0));
+    if (serviceRequired && seatCount < 1) return response.status(400).json({ message: 'Set at least one service person seat.' });
     const normalizedWebsite = normalizeWebsiteUrl(websiteUrl);
     if (!normalizedWebsite.valid) {
       return response.status(400).json({ message: 'Enter a valid website URL starting with http:// or https://.' });
@@ -96,7 +99,7 @@ export async function createBusiness(request, response, next) {
       `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, website_url, area, latitude, longitude, status, service_person_required, service_seat_count, cover_image_url)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', $13, $14, $15)
        RETURNING id, name, description, category, city, address, logo_url, cover_image_url, website_url`,
-      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, Boolean(request.body.servicePersonRequired), Math.max(0, Math.min(100, Number(request.body.seatCount) || 0)), request.body.thumbnail ?? null],
+      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, serviceRequired, seatCount, request.body.thumbnail ?? null],
     );
     response.status(201).json({ business: result.rows[0] });
   } catch (error) { next(error); }
@@ -283,78 +286,51 @@ async function createItemRequest(req, res, next, { marketOnly = false, requireAv
   const quantity = Number(req.body.quantity);
   if (!Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ message: 'Choose a valid quantity.' });
 
-  const client = await pool.connect();
-  let transactionOpen = false;
   try {
-    await client.query('BEGIN');
-    transactionOpen = true;
-    const marketFilter = marketOnly ? "AND LOWER(b.category) IN ('market','grocery','groceries')" : '';
-    const found = await client.query(
-      `SELECT p.id AS product_id, p.name AS product_name, p.stock_quantity,
-              b.id AS business_id, b.name AS business_name, b.owner_id,
-              u.id AS customer_id, u.full_name AS customer_name, u.email AS customer_email
-       FROM products p
-       JOIN businesses b ON b.id = p.business_id
-       JOIN users u ON u.id = $1
-       WHERE p.id = $2 AND b.id = $3 AND p.is_active = TRUE ${marketFilter}
-       FOR UPDATE OF p`,
-      [req.user.sub, req.params.itemId, req.params.businessId],
-    );
-    if (!found.rowCount) {
-      await client.query('ROLLBACK');
-      transactionOpen = false;
-      return res.status(marketOnly ? 400 : 404).json({
-        message: marketOnly ? 'That item is not available for request.' : 'Item not found.',
+    const request = await withNotificationTransaction(async (client, writer) => {
+      const marketFilter = marketOnly ? "AND LOWER(b.category) IN ('market','grocery','groceries')" : '';
+      const found = await client.query(
+        `SELECT p.id AS product_id, p.name AS product_name, p.stock_quantity,
+                b.id AS business_id, b.name AS business_name, b.owner_id,
+                u.id AS customer_id, u.full_name AS customer_name, u.email AS customer_email
+         FROM products p
+         JOIN businesses b ON b.id = p.business_id
+         JOIN users u ON u.id = $1
+         WHERE p.id = $2 AND b.id = $3 AND p.is_active = TRUE ${marketFilter}
+         FOR UPDATE OF p`,
+        [req.user.sub, req.params.itemId, req.params.businessId],
+      );
+      if (!found.rowCount) {
+        throw Object.assign(new Error(marketOnly ? 'That item is not available for request.' : 'Item not found.'), { status: marketOnly ? 400 : 404 });
+      }
+
+      const item = found.rows[0];
+      if (item.owner_id === req.user.sub) {
+        throw Object.assign(new Error('You cannot request an item from your own business.'), { status: 400 });
+      }
+      if (requireAvailableStock && item.stock_quantity < quantity) {
+        throw Object.assign(new Error('That quantity is not currently available.'), { status: 400 });
+      }
+
+      const inserted = await client.query(
+        'INSERT INTO item_requests(product_id, customer_id, quantity) VALUES ($1, $2, $3) RETURNING id, product_id, customer_id, quantity, status, created_at',
+        [item.product_id, item.customer_id, quantity],
+      );
+      const requester = item.customer_name || item.customer_email;
+      await writer.createNotification({
+        userId: item.owner_id, type: 'item_request',
+        title: `${item.business_name} received an item request`,
+        message: `<p>${escapeHtml(requester)} requested ${quantity} × <strong>${escapeHtml(item.product_name)}</strong> from ${escapeHtml(item.business_name)}.</p>`,
+        data: {
+          requestId: inserted.rows[0].id, businessId: item.business_id,
+          productId: item.product_id, productName: item.product_name,
+          customerId: item.customer_id, customerName: requester, quantity,
+        },
       });
-    }
-
-    const item = found.rows[0];
-    if (item.owner_id === req.user.sub) {
-      await client.query('ROLLBACK');
-      transactionOpen = false;
-      return res.status(400).json({ message: 'You cannot request an item from your own business.' });
-    }
-    if (requireAvailableStock && item.stock_quantity < quantity) {
-      await client.query('ROLLBACK');
-      transactionOpen = false;
-      return res.status(400).json({ message: 'That quantity is not currently available.' });
-    }
-
-    const inserted = await client.query(
-      'INSERT INTO item_requests(product_id, customer_id, quantity) VALUES ($1, $2, $3) RETURNING id, product_id, customer_id, quantity, status, created_at',
-      [item.product_id, item.customer_id, quantity],
-    );
-    const requester = item.customer_name || item.customer_email;
-    const message = sanitizeRichText(
-      `<p>${escapeHtml(requester)} requested ${quantity} × <strong>${escapeHtml(item.product_name)}</strong> from ${escapeHtml(item.business_name)}.</p>`,
-    );
-    await client.query(
-      `INSERT INTO notifications (user_id, type, title, message, data)
-       VALUES ($1, 'item_request', $2, $3, $4)`,
-      [
-        item.owner_id,
-        `${item.business_name} received an item request`.slice(0, 160),
-        message,
-        JSON.stringify({
-          requestId: inserted.rows[0].id,
-          businessId: item.business_id,
-          productId: item.product_id,
-          productName: item.product_name,
-          customerId: item.customer_id,
-          customerName: requester,
-          quantity,
-        }),
-      ],
-    );
-    await client.query('COMMIT');
-    transactionOpen = false;
-    res.status(201).json({ request: inserted.rows[0] });
-  } catch (error) {
-    if (transactionOpen) await client.query('ROLLBACK').catch(() => {});
-    next(error);
-  } finally {
-    client.release();
-  }
+      return inserted.rows[0];
+    });
+    res.status(201).json({ request });
+  } catch (error) { next(error); }
 }
 
 export async function requestMarketItem(req, res, next) {
@@ -364,17 +340,64 @@ export async function requestMarketItem(req, res, next) {
 export async function requestProduct(req, res, next) {
   return createItemRequest(req, res, next);
 }
+
+async function resolveItemRequest(client, writer, { requestId, businessId, ownerId, status, marketOnly = false }) {
+  const marketFilter = marketOnly ? "AND LOWER(b.category) IN ('market','grocery','groceries')" : '';
+  const { rows } = await client.query(
+    `SELECT ir.quantity, ir.product_id, ir.customer_id, p.name, b.name AS business_name,
+            b.id AS business_id, b.category
+     FROM item_requests ir JOIN products p ON p.id=ir.product_id JOIN businesses b ON b.id=p.business_id
+     WHERE ir.id=$1 AND ir.status='pending' AND b.id=$2 AND b.owner_id=$3 ${marketFilter}
+     FOR UPDATE OF ir,p`,
+    [requestId, businessId, ownerId],
+  );
+  const item = rows[0];
+  if (!item) throw Object.assign(new Error('Pending request not found.'), { status: 404 });
+
+  if (status === 'provided' && ['market', 'grocery', 'groceries'].includes(item.category?.trim().toLowerCase())) {
+    const stock = await client.query(
+      'UPDATE products SET stock_quantity=stock_quantity-$1,updated_at=NOW() WHERE id=$2 AND stock_quantity >= $1',
+      [item.quantity, item.product_id],
+    );
+    if (!stock.rowCount) throw Object.assign(new Error('Not enough stock remains to provide this request.'), { status: 409 });
+  }
+
+  await client.query('UPDATE item_requests SET status=$1,updated_at=NOW() WHERE id=$2', [status, requestId]);
+  await writer.createNotification({
+    userId: item.customer_id, type: 'item_request_confirmation',
+    title: status === 'provided' ? 'Item request provided' : 'Item request declined',
+    message: `${item.quantity} × <strong>${escapeHtml(item.name)}</strong>`,
+    data: { businessId: item.business_id, businessName: item.business_name, requestId },
+  });
+}
+
+registerNotificationResponseHandler('item_request', async (notification, decision, client, writer) => {
+  await resolveItemRequest(client, writer, {
+    requestId: notification.data?.requestId,
+    businessId: notification.data?.businessId,
+    ownerId: notification.user_id,
+    status: decision === 'accept' ? 'provided' : 'rejected',
+  });
+});
+
 export async function listMarketRequests(req,res,next) {
   try {if(!(await ownsBusiness(req.params.businessId,req.user.sub)))return res.status(404).json({message:'Market business not found.'});
     const r=await query('SELECT ir.id,ir.quantity,ir.status,ir.created_at,p.name FROM item_requests ir JOIN products p ON p.id=ir.product_id WHERE p.business_id=$1 ORDER BY ir.created_at DESC',[req.params.businessId]);res.json({data:r.rows});
   }catch(e){next(e);}
 }
 export async function decideMarketRequest(req,res,next) {
-  const client=await pool.connect();
-  try {await client.query('BEGIN');const status=req.body.status;if(!['provided','rejected'].includes(status)){await client.query('ROLLBACK');return res.status(400).json({message:'Invalid request decision.'});}
-    const r=await client.query("SELECT ir.id,ir.quantity,ir.status,ir.product_id FROM item_requests ir JOIN products p ON p.id=ir.product_id JOIN businesses b ON b.id=p.business_id WHERE ir.id=$1 AND b.id=$2 AND b.owner_id=$3 AND LOWER(b.category) IN ('market','grocery','groceries') FOR UPDATE OF ir,p",[req.params.requestId,req.params.businessId,req.user.sub]);
-    if(!r.rowCount||r.rows[0].status!=='pending'){await client.query('ROLLBACK');return res.status(404).json({message:'Pending request not found.'});}
-    if(status==='provided'){const stock=await client.query('UPDATE products SET stock_quantity=stock_quantity-$1,updated_at=NOW() WHERE id=$2 AND stock_quantity >= $1',[r.rows[0].quantity,r.rows[0].product_id]);if(!stock.rowCount){await client.query('ROLLBACK');return res.status(409).json({message:'Not enough stock remains to provide this request.'});}}
-    await client.query('UPDATE item_requests SET status=$1,updated_at=NOW() WHERE id=$2',[status,req.params.requestId]);await client.query('COMMIT');res.json({status});
-  }catch(e){await client.query('ROLLBACK');next(e);}finally{client.release();}
+  const { status } = req.body;
+  if (!['provided', 'rejected'].includes(status)) return res.status(400).json({ message: 'Invalid request decision.' });
+  try {
+    await withNotificationTransaction(async (client, writer) => {
+      await resolveItemRequest(client, writer, {
+        requestId: req.params.requestId,
+        businessId: req.params.businessId,
+        ownerId: req.user.sub,
+        status,
+        marketOnly: true,
+      });
+    });
+    res.json({ status });
+  } catch (error) { next(error); }
 }

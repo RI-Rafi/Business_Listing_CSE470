@@ -3,30 +3,26 @@ import { Link } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
 import NotificationItem from './NotificationItem.jsx';
 
-export default function NotificationPanel({ open, onClose, onChanged }) {
-  const [notifications, setNotifications] = useState([]);
+export default function NotificationPanel({ revision, onClose, onChanged }) {
+  const [notifications, setNotifications] = useState(null);
   const [error, setError] = useState('');
 
-  async function load() {
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest('/notifications', { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) { setNotifications(data); setError(''); }
+      })
+      .catch((e) => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [revision]);
+
+  async function act(path, method = 'PATCH', decision) {
+    setError('');
     try {
-      const { data } = await apiRequest('/notifications');
-      setNotifications(data);
-      setError('');
+      await apiRequest(path, { method, body: decision ? JSON.stringify({ decision }) : undefined });
       onChanged();
-    } catch (requestError) { setError(requestError.message); }
-  }
-
-  useEffect(() => { if (open) load(); }, [open]);
-  if (!open) return null;
-
-  async function readAll() {
-    await apiRequest('/notifications/read-all', { method: 'PATCH' });
-    load();
-  }
-
-  async function clear() {
-    await apiRequest('/notifications/clear', { method: 'PATCH' });
-    load();
+    } catch (e) { setError(e.message); }
   }
 
   return (
@@ -37,13 +33,14 @@ export default function NotificationPanel({ open, onClose, onChanged }) {
       </div>
       {error && <p className="form-error">{error}</p>}
       <div className="notification-toolbar">
-        <button onClick={readAll}>Mark all read</button>
-        <button onClick={clear}>Clear all</button>
-        <Link to="/notifications/trash">Trash</Link>
+        <button onClick={() => act('/notifications/read-all')}>Mark all read</button>
+        <button onClick={() => act('/notifications/clear')}>Clear all</button>
+        <Link to="/notifications/trash" onClick={onClose}>Trash</Link>
       </div>
       <div className="notification-list">
-        {notifications.map((item) => <NotificationItem key={item.id} notification={item} onChanged={load} />)}
-        {!notifications.length && <p className="empty-notifications">You are all caught up.</p>}
+        {notifications?.map((item) => <NotificationItem key={item.id} notification={item} act={act} />)}
+        {notifications === null && !error && <p>Loading notifications…</p>}
+        {notifications?.length === 0 && <p className="empty-notifications">You are all caught up.</p>}
       </div>
     </aside>
   );
