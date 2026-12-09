@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { addBookmark, createBusiness, createProduct, decideMarketRequest, deleteBusiness, getBusiness, getFilterOptions, listBusinesses, listMarketItems, listMarketRequests, listMyBusinesses, listMyProducts, removeBookmark, requestMarketItem, requestProduct, saveMarketItems, updateBusiness, updateMarketItem, updateProduct } from './business.controller.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { optionalAuth, requireAuth } from '../../middleware/auth.middleware.js';
+import { readProductPhotos, listProductPhotos, getProductPhoto } from './product-photos.js';
 
 const router = Router();
 
@@ -28,8 +29,10 @@ router.post('/', requireAuth, createBusiness);
 router.put('/:businessId', requireAuth, updateBusiness);
 router.delete('/:businessId', requireAuth, deleteBusiness);
 router.get('/:businessId/products', listMyProducts);
-router.post('/:businessId/products', requireAuth, createProduct);
-router.put('/:businessId/products/:productId', requireAuth, updateProduct);
+router.post('/:businessId/products', requireAuth, readProductPhotos, createProduct);
+router.put('/:businessId/products/:productId', requireAuth, readProductPhotos, updateProduct);
+router.get('/:businessId/products/:productId/photos', listProductPhotos);
+router.get('/:businessId/products/:productId/photos/:position', getProductPhoto);
 router.post('/:businessId/products/:itemId/requests', requireAuth, requestProduct);
 router.get('/:businessId/market-items', listMarketItems);
 router.post('/:businessId/market-items/bulk', requireAuth, saveMarketItems);

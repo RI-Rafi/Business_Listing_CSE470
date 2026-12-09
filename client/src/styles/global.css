@@ -156,6 +156,9 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
 .shop-detail h1 { color: var(--ink); font-size: clamp(2.5rem, 6vw, 5rem); }
 .shop-description { color: var(--muted); font-size: 1.1rem; line-height: 1.8; max-width: 700px; white-space: pre-wrap; }
 .directory-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.shop-detail .directory-grid,
+.shop-website-catalog .directory-grid,
+.market-item-grid { align-items: start; }
 .directory-card { background: white; border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; padding: 1rem; }
 .directory-card img { border-radius: .65rem; height: 140px; object-fit: cover; width: 100%; }
 .directory-card h3 { margin-bottom: .4rem; }
@@ -197,10 +200,15 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
 .shop-notification-form form { margin-top: .7rem; }
 .shop-notification-form p { margin: 0; }
 .owner-product-manager { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.owner-shop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .8rem; }
+.owner-shop-actions .category-tab { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; line-height: 1.25; }
 .owner-product-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem; }
 .owner-product-list { display: grid; gap: .75rem; margin-top: .8rem; }
 .owner-product-row { border: 1px solid var(--line); border-radius: .75rem; padding: .8rem; }
-.owner-product-summary { align-items: start; display: flex; gap: .75rem; justify-content: space-between; }
+.owner-product-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.owner-product-heading { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.owner-product-heading > button { justify-self: end; }
+.owner-product-heading h4 { overflow-wrap: anywhere; }
 .owner-product-summary h4, .owner-product-summary p { margin: 0 0 .35rem; }
 .owner-product-summary p { color: var(--muted); font-size: .88rem; }
 .owner-product-edit { display: grid; gap: .7rem; }

@@ -1,6 +1,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../../../api/http.js';
+import ProductPhotoGallery, { InspectItemPhotos, ItemThumbnail } from '../../listings/components/ProductPhotoGallery.jsx';
 import { trackShopInteraction } from '../../../api/analytics.js';
 import ItemHoverMenu from '../../listings/components/ItemHoverMenu.jsx';
 
@@ -52,7 +53,7 @@ export default function MarketInventory({
     try { const { data } = await apiRequest(`/businesses/${businessId}/market-items/bulk`, { method:'POST', body:JSON.stringify({ items:filled.map((r)=>({name:r.name.trim(),price:Number(r.price),quantity:Number(r.quantity),unit:r.unit}))}) }); setItems(data); setModal(false); stopScan(); setRows(Array.from({length:5},blank)); setError(''); }
     catch(e){setError(e.message);}
   }
-  async function saveEdit(event) { event.preventDefault(); try { const { item }=await apiRequest(`/businesses/${businessId}/market-items/${editingItem.id}`,{method:'PATCH',body:JSON.stringify({name:editingItem.name,price:editingItem.price,quantity:editingItem.stock_quantity,unit:editingItem.quantity_unit})});setItems((a)=>a.map((x)=>x.id===item.id?item:x));setEditingItem(null); }catch(e){setError(e.message);} }
+  async function saveEdit(event) { event.preventDefault(); try { const { item }=await apiRequest(`/businesses/${businessId}/market-items/${editingItem.id}`,{method:'PATCH',body:JSON.stringify({name:editingItem.name,price:editingItem.price,quantity:editingItem.stock_quantity,unit:editingItem.quantity_unit,removePhotoIds:editingItem.removedIds.join(','),thumbnail:editingItem.thumbnailChoice})});setItems((a)=>a.map((x)=>x.id===item.id?item:x));setEditingItem(null); }catch(e){setError(e.message);} }
   async function requestItem(item) {
     setError('');
     setNotice('');
@@ -72,6 +73,7 @@ export default function MarketInventory({
     .filter((item) => item.name.toLowerCase().includes(query.toLowerCase()))
     .map((item) => (
       <article className="market-item-card" key={item.id}>
+        <ItemThumbnail businessId={businessId} product={item} />
         <div>
           <h3>{item.name}</h3>
           <p>৳{Number(item.price).toFixed(2)} <span>per {item.quantity_unit}</span></p>
@@ -87,8 +89,10 @@ export default function MarketInventory({
           onShared={(msg) => setNotice(msg)}
         />
 
+        <InspectItemPhotos key={item.updated_at || item.id} businessId={businessId} product={item} />
+
         {isOwner ? (
-          <button className="category-tab" onClick={() => setEditingItem({ ...item })}>
+          <button className="category-tab" onClick={() => setEditingItem({ ...item, removedIds: [] })}>
             Edit item
           </button>
         ) : (
@@ -285,6 +289,18 @@ export default function MarketInventory({
               <option>KG</option>
             </select>
           </label>
+          <ProductPhotoGallery
+            businessId={businessId}
+            product={editingItem}
+            removedIds={editingItem.removedIds}
+            thumbnailChoice={editingItem.thumbnailChoice}
+            onThumbnail={id => setEditingItem(current => ({ ...current, thumbnailChoice: id }))}
+            onRemove={id => setEditingItem(current => ({
+              ...current,
+              thumbnailChoice: current.thumbnailChoice === id ? undefined : current.thumbnailChoice,
+              removedIds: [...current.removedIds, id],
+            }))}
+          />
           <button className="button">Save</button>
           <button type="button" className="category-tab" onClick={() => setEditingItem(null)}>Cancel</button>
         </form>

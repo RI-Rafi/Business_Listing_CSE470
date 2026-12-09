@@ -9,6 +9,7 @@ import {
 } from '../../../api/analytics.js';
 import MarketInventory from '../../individual-listings/components/MarketInventory.jsx';
 import ServicePeople from '../../services/components/ServicePeople.jsx';
+import ProductPhotoGallery, { InspectItemButton, ItemThumbnail } from '../components/ProductPhotoGallery.jsx';
 import ItemHoverMenu from '../components/ItemHoverMenu.jsx';
 import ShopNotificationForm from '../../notifications/components/ShopNotificationForm.jsx';
 import ShareBusinessButton from '../components/ShareBusinessButton.jsx';
@@ -283,6 +284,7 @@ export default function BusinessDetailPage() {
                   className={`directory-card product-interactive-card${isSelected ? ' is-selected' : ''}`}
                   key={p.id}
                 >
+                  <ItemThumbnail businessId={business.id} product={p} />
                   <h3>{p.name}</h3>
                   <ItemHoverMenu
                     businessId={business.id}
@@ -294,13 +296,8 @@ export default function BusinessDetailPage() {
                   />
                   <p>{p.description}</p>
                   <p><strong>৳{Number(p.price)}</strong> · Stock: {p.stock_quantity}</p>
-                  <button
-                    type="button"
-                    className="category-tab"
-                    onClick={() => inspectProduct(p)}
-                  >
-                    {isSelected ? 'Viewing details ✓' : 'Inspect item'}
-                  </button>
+                  <InspectItemButton expanded={isSelected} onClick={() => inspectProduct(p)} />
+                  {isSelected && <ProductPhotoGallery businessId={business.id} product={p} enableMagnifier />}
                   {!isOwner && (
                     <div className="product-request-controls">
                       <label>Quantity<input type="number" min="1" step="1" value={requestQuantities[p.id] || 1} onChange={(event) => setRequestQuantities((current) => ({ ...current, [p.id]: event.target.value }))} /></label>

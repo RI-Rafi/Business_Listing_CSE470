@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 
 import { apiRequest } from '../../../api/http.js';
+import { InspectItemPhotos, ItemThumbnail } from '../components/ProductPhotoGallery.jsx';
 import { isSafeHttpUrl, trackShopInteraction, trackWebsiteView } from '../../../api/analytics.js';
 import ItemHoverMenu from '../components/ItemHoverMenu.jsx';
 
@@ -159,6 +160,7 @@ export default function ShopWebsitePage() {
                   id={`item-${product.id}`}
                   aria-current={hash === `#item-${product.id}` ? 'location' : undefined}
                 >
+                  <ItemThumbnail businessId={business.id} product={product} />
                   <ItemHoverMenu
                     businessId={business.id}
                     businessName={business.name}
@@ -173,6 +175,7 @@ export default function ShopWebsitePage() {
                   <p>
                     <strong>৳{Number(product.price)}</strong> · Stock: {product.stock_quantity}
                   </p>
+                  <InspectItemPhotos businessId={business.id} product={product} />
                 </article>
               ))}
             </div>
