@@ -1,71 +1,64 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../api/http.js';
 import ProductPhotoPicker, { productFormData } from './ProductPhotoPicker.jsx';
 import ProductPhotoGallery, { InspectItemPhotos, ItemThumbnail } from './ProductPhotoGallery.jsx';
 
+const emptyItem = { name: '', description: '', price: '', stockQuantity: '0', category: '' };
+
 export default function OwnerProductManager({ businessId }) {
-  const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState(null);
   const [loaded, setLoaded] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(null);
-  const [adding, setAdding] = useState(false);
   const [newPhotos, setNewPhotos] = useState([]);
   const [editPhotos, setEditPhotos] = useState([]);
   const [newThumbnail, setNewThumbnail] = useState(null);
   const [editThumbnail, setEditThumbnail] = useState(null);
   const [removedIds, setRemovedIds] = useState([]);
   const [saving, setSaving] = useState(false);
-  const [newItem, setNewItem] = useState({ name: '', description: '', price: '', stockQuantity: '0', category: '' });
+  const [newItem, setNewItem] = useState(emptyItem);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  async function toggleOpen() {
-    const nextOpen = !open;
-    setOpen(nextOpen);
+  useEffect(() => {
+    if (panel !== 'manage' || loaded) return;
+    const controller = new AbortController();
+    apiRequest(`/businesses/${businessId}/products`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setProducts(data);
+        setLoaded(true);
+      })
+      .catch((requestError) => {
+        if (!controller.signal.aborted) setError(requestError.message);
+      });
+    return () => controller.abort();
+  }, [businessId, panel, loaded]);
+
+  function showPanel(nextPanel) {
+    setPanel(nextPanel);
     setError('');
     setNotice('');
-    if (!nextOpen || loaded || loading) return;
-
-    setLoading(true);
-    try {
-      const { data } = await apiRequest(`/businesses/${businessId}/products`);
-      setProducts(data);
-      setLoaded(true);
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setLoading(false);
-    }
   }
 
-  async function startListing() {
-    setOpen(true);
-    setAdding(true);
+  function startListing() {
+    showPanel('add');
     setEditingId(null);
     setForm(null);
-    setError('');
-    setNotice('');
-    if (loaded || loading) return;
+  }
 
-    setLoading(true);
-    try {
-      const { data } = await apiRequest(`/businesses/${businessId}/products`);
-      setProducts(data);
-      setLoaded(true);
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setLoading(false);
-    }
+  function closeNewItem() {
+    showPanel(null);
+    setNewItem(emptyItem);
+    setNewPhotos([]);
+    setNewThumbnail(null);
   }
 
   function startEdit(product) {
     setRemovedIds([]);
     setEditThumbnail(null);
     setEditPhotos([]);
-    setAdding(false);
     setEditingId(product.id);
     setForm({
       name: product.name,
@@ -89,11 +82,8 @@ export default function OwnerProductManager({ businessId }) {
         method: 'POST',
         body: productFormData(newItem, newPhotos, newThumbnail),
       });
-      setProducts((current) => [product, ...current]);
-      setNewItem({ name: '', description: '', price: '', stockQuantity: '0', category: '' });
-      setAdding(false);
-      setNewPhotos([]);
-      setNewThumbnail(null);
+      if (loaded) setProducts((current) => [product, ...current]);
+      closeNewItem();
       setNotice('Item listed.');
     } catch (requestError) {
       setError(requestError.message);
@@ -123,30 +113,34 @@ export default function OwnerProductManager({ businessId }) {
   return (
     <section className="owner-product-manager">
       <div className="owner-product-actions">
-        <button type="button" className="button button-small" onClick={startListing}>List an item</button>
-        <button type="button" className="category-tab" aria-expanded={open} onClick={toggleOpen}>
-          {open ? 'Hide items' : 'Manage items'}
+        <button type="button" className="button button-small" disabled={saving} aria-expanded={panel === 'add'} aria-controls={`new-item-${businessId}`} onClick={startListing}>List an item</button>
+        <button type="button" className="category-tab manage-items-toggle" disabled={saving} aria-expanded={panel === 'manage'} aria-controls={`owner-items-${businessId}`} onClick={() => showPanel(panel === 'manage' ? null : 'manage')}>
+          Manage items
         </button>
       </div>
-      {open && (
-        <div className="owner-product-list">
-          {error && <p className="form-error" role="alert">{error}</p>}
-          {notice && <p className="form-success" role="status">{notice}</p>}
-          {loading && <p>Loading items…</p>}
-          {!loading && loaded && products.length === 0 && <p>No listed items for this business yet.</p>}
-          {!loading && adding && (
-            <form className="owner-product-edit" onSubmit={saveNewItem}>
-              <h4>List a new item</h4>
-              <label>Item name<input required minLength="2" maxLength="160" value={newItem.name} onChange={(event) => setNewItem({ ...newItem, name: event.target.value })} /></label>
-              <label>Description<textarea maxLength="2000" value={newItem.description} onChange={(event) => setNewItem({ ...newItem, description: event.target.value })} /></label>
-              <label>Price (BDT)<input required type="number" min="0" step="0.01" value={newItem.price} onChange={(event) => setNewItem({ ...newItem, price: event.target.value })} /></label>
-              <label>Quantity<input required type="number" min="0" step="1" value={newItem.stockQuantity} onChange={(event) => setNewItem({ ...newItem, stockQuantity: event.target.value })} /></label>
-              <label>Category<input maxLength="100" value={newItem.category} onChange={(event) => setNewItem({ ...newItem, category: event.target.value })} /></label>
-              <ProductPhotoPicker photos={newPhotos} thumbnailChoice={newThumbnail} onThumbnail={setNewThumbnail} onChange={setNewPhotos} />
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {notice && <p className="form-success" role="status">{notice}</p>}
+      <div id={`new-item-${businessId}`} hidden={panel !== 'add'}>
+        {panel === 'add' && (
+          <form className="owner-product-edit" onSubmit={saveNewItem}>
+            <h4>List a new item</h4>
+            <label>Item name<input required minLength="2" maxLength="160" value={newItem.name} onChange={(event) => setNewItem({ ...newItem, name: event.target.value })} /></label>
+            <label>Description<textarea maxLength="2000" value={newItem.description} onChange={(event) => setNewItem({ ...newItem, description: event.target.value })} /></label>
+            <label>Price (BDT)<input required type="number" min="0" step="0.01" value={newItem.price} onChange={(event) => setNewItem({ ...newItem, price: event.target.value })} /></label>
+            <label>Quantity<input required type="number" min="0" step="1" value={newItem.stockQuantity} onChange={(event) => setNewItem({ ...newItem, stockQuantity: event.target.value })} /></label>
+            <label>Category<input maxLength="100" value={newItem.category} onChange={(event) => setNewItem({ ...newItem, category: event.target.value })} /></label>
+            <ProductPhotoPicker photos={newPhotos} thumbnailChoice={newThumbnail} onThumbnail={setNewThumbnail} onChange={setNewPhotos} />
+            <div className="owner-item-form-actions">
               <button className="button button-small" disabled={saving}>{saving ? 'Saving…' : 'Save item'}</button>
-              <button type="button" className="category-tab" onClick={() => setAdding(false)}>Cancel</button>
-            </form>
-          )}
+              <button type="button" className="category-tab" disabled={saving} onClick={closeNewItem}>Cancel</button>
+            </div>
+          </form>
+        )}
+      </div>
+      <div id={`owner-items-${businessId}`} hidden={panel !== 'manage'}>
+        {panel === 'manage' && <div className="owner-product-list">
+          {!loaded && !error && <p>Loading items…</p>}
+          {loaded && products.length === 0 && <p>No listed items for this business yet.</p>}
           {products.map((product) => (
             <article className="owner-product-row" key={product.id}>
               {editingId === product.id ? (
@@ -163,8 +157,10 @@ export default function OwnerProductManager({ businessId }) {
                       if (editThumbnail === id) setEditThumbnail(null);
                     }} />
                   <ProductPhotoPicker photos={editPhotos} thumbnailChoice={editThumbnail} onThumbnail={setEditThumbnail} onChange={setEditPhotos} savedCount={Math.max(0, product.photo_count - removedIds.length)} />
-                  <button className="button button-small" disabled={saving}>{saving ? 'Saving…' : 'Save item'}</button>
-                  <button type="button" className="category-tab" onClick={() => { setEditingId(null); setForm(null); }}>Cancel</button>
+                  <div className="owner-item-form-actions">
+                    <button className="button button-small" disabled={saving}>{saving ? 'Saving…' : 'Save item'}</button>
+                    <button type="button" className="category-tab" onClick={() => { setEditingId(null); setForm(null); }}>Cancel</button>
+                  </div>
                 </form>
               ) : (
                 <div className="owner-product-summary">
@@ -182,8 +178,8 @@ export default function OwnerProductManager({ businessId }) {
               )}
             </article>
           ))}
-        </div>
-      )}
+        </div>}
+      </div>
     </section>
   );
 }

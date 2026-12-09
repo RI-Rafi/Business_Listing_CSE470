@@ -1,3 +1,4 @@
+import BusinessMapLink from '../../map-search/BusinessMapLink.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
@@ -187,7 +188,7 @@ export default function BusinessDetailPage() {
         {business.description || 'More about this business will be added soon.'}
       </p>
       <ServicePeople businessId={business.id} category={business.category} isOwner={isOwner} />
-      {business.address && <p>{business.address}</p>}
+      <div className="business-address"><span>{business.address}</span><BusinessMapLink business={business} /></div>
 
       <div className="shop-engagement-bar" aria-label="Shop interactions">
         <button

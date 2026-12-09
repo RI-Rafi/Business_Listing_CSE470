@@ -46,9 +46,11 @@ export default function BusinessThumbnail({ file, saved, logo, onChange }) {
       <div className="business-thumbnail-picker">
         {(custom || logo) && <img src={custom || logo} alt="Directory card preview" />}
         <div className="business-thumbnail-controls">
-          <button type="button" className="category-tab" onClick={() => input.current.click()}>Choose photo</button>
+          <div className="business-thumbnail-actions">
+            <button type="button" className="category-tab" onClick={() => input.current.click()}>Choose photo</button>
+            {custom && <button type="button" className="remove-action" onClick={() => onChange(null)}>Remove thumbnail</button>}
+          </div>
           <small role="status">{file?.name || 'JPEG, PNG or WebP'}</small>
-          {custom && <button type="button" className="thumbnail-remove" onClick={() => onChange(null)}>Remove thumbnail</button>}
         </div>
       </div>
     </fieldset>

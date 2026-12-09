@@ -43,7 +43,7 @@ export async function getFilterOptions(request, response, next) {
 export async function listMyBusinesses(request, response, next) {
   try {
     const result = await query(
-      'SELECT id, name, description, category, city, address, logo_url, cover_image_url, website_url FROM businesses WHERE owner_id = $1 ORDER BY created_at DESC',
+      'SELECT id, name, description, category, city, address, latitude, longitude, logo_url, cover_image_url, website_url FROM businesses WHERE owner_id = $1 ORDER BY created_at DESC',
       [request.user.sub],
     );
     response.json({ data: result.rows });
@@ -57,7 +57,7 @@ export async function getBusiness(request, response, next) {
     const userId = request.user?.sub || null;
     const result = await query(
       `SELECT b.id, b.owner_id, u.full_name AS owner_name,
-              b.name, b.description, b.category, b.city, b.area, b.address,
+              b.name, b.description, b.category, b.city, b.area, b.address, b.latitude, b.longitude,
               b.phone, b.email, b.website_url, b.logo_url, b.cover_image_url, b.is_verified,
               (SELECT COUNT(*)::int FROM bookmarks bk WHERE bk.business_id = b.id) AS bookmark_count,
               CASE WHEN $2::uuid IS NULL THEN FALSE
@@ -73,6 +73,11 @@ export async function getBusiness(request, response, next) {
   } catch (error) { next(error); }
 }
 
+function validLocation(pin) {
+  return pin != null && (Number.isFinite(pin.lat) && Math.abs(pin.lat) <= 90 &&
+    Number.isFinite(pin.lng) && Math.abs(pin.lng) <= 180);
+}
+
 function validBusinessThumbnail(value) {
   return value == null || (typeof value === 'string' && value.length <= 400000 &&
     /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+={0,2}$/.test(value));
@@ -84,6 +89,9 @@ export async function createBusiness(request, response, next) {
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 160 || typeof category !== 'string' || !category.trim() || category.length > 100) {
       return response.status(400).json({ message: 'Add a business name and category to continue.' });
     }
+    if (typeof address !== 'string' || !address.trim() || address.trim().length > 500) return response.status(400).json({ message: 'Enter a business address (up to 500 characters).' });
+    if (typeof city !== 'string' || !city.trim()) return response.status(400).json({ message: 'Select a district.' });
+    if (!validLocation(request.body.location)) return response.status(400).json({ message: 'Choose a valid map location.' });
     if (!validBusinessThumbnail(request.body.thumbnail)) return response.status(400).json({ message: 'Choose a valid directory thumbnail.' });
     const serviceRequired = Boolean(request.body.servicePersonRequired);
     const seatCount = Math.max(0, Math.min(100, Number(request.body.seatCount) || 0));
@@ -98,8 +106,8 @@ export async function createBusiness(request, response, next) {
     const result = await query(
       `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, website_url, area, latitude, longitude, status, service_person_required, service_seat_count, cover_image_url)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', $13, $14, $15)
-       RETURNING id, name, description, category, city, address, logo_url, cover_image_url, website_url`,
-      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, serviceRequired, seatCount, request.body.thumbnail ?? null],
+       RETURNING id, name, description, category, city, address, latitude, longitude, logo_url, cover_image_url, website_url`,
+      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), address.trim(), photo || null, normalizedWebsite.url, geo?.area ?? null, request.body.location.lat, request.body.location.lng, serviceRequired, seatCount, request.body.thumbnail ?? null],
     );
     response.status(201).json({ business: result.rows[0] });
   } catch (error) { next(error); }
@@ -109,6 +117,9 @@ export async function updateBusiness(request, response, next) {
   try {
     const { name, category, description = '', city = '', address = '', photo = '', websiteUrl = '' } = request.body;
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 160 || typeof category !== 'string' || !category.trim() || category.length > 100) return response.status(400).json({ message: 'Add a business name and category to continue.' });
+    if (typeof address !== 'string' || !address.trim() || address.trim().length > 500) return response.status(400).json({ message: 'Enter a business address (up to 500 characters).' });
+    if (typeof city !== 'string' || !city.trim()) return response.status(400).json({ message: 'Select a district.' });
+    if (!validLocation(request.body.location)) return response.status(400).json({ message: 'Choose a valid map location.' });
     if (!validBusinessThumbnail(request.body.thumbnail)) return response.status(400).json({ message: 'Choose a valid directory thumbnail.' });
     const normalizedWebsite = normalizeWebsiteUrl(websiteUrl);
     if (!normalizedWebsite.valid) {
@@ -117,9 +128,9 @@ export async function updateBusiness(request, response, next) {
     const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
       `UPDATE businesses SET name=$1, category=$2, description=$3, city=$4, address=$5, logo_url=$6, website_url=$7,
-              area=COALESCE($8, area), latitude=COALESCE($9, latitude), longitude=COALESCE($10, longitude), cover_image_url=CASE WHEN $13 THEN $14 ELSE cover_image_url END, updated_at=NOW()
-       WHERE id=$11 AND owner_id=$12 RETURNING id, name, description, category, city, address, logo_url, cover_image_url, website_url`,
-      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, request.params.businessId, request.user.sub, Object.hasOwn(request.body, 'thumbnail'), request.body.thumbnail ?? null],
+              area=COALESCE($8, area), latitude=$9, longitude=$10, cover_image_url=CASE WHEN $13 THEN $14 ELSE cover_image_url END, updated_at=NOW()
+       WHERE id=$11 AND owner_id=$12 RETURNING id, name, description, category, city, address, latitude, longitude, logo_url, cover_image_url, website_url`,
+      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), address.trim(), photo || null, normalizedWebsite.url, geo?.area ?? null, request.body.location.lat, request.body.location.lng, request.params.businessId, request.user.sub, Object.hasOwn(request.body, 'thumbnail'), request.body.thumbnail ?? null],
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Business not found.' });
     response.json({ business: result.rows[0] });
