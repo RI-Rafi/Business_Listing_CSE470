@@ -1,16 +1,45 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { addBusinessMapTiles, DHAKA_CENTER } from '../business-map.js';
 import { apiRequest } from '../../../api/http.js';
 import { trackBusinessImpressions, trackShopClick } from '../../../api/analytics.js';
 
-const DHAKA_CENTER = [23.7806, 90.4075];
-const GEO_KEY = import.meta.env.VITE_GEOAPIFY_KEY;
 const emptyFilters = { search: '', category: '', area: '', minPrice: '', maxPrice: '' };
 
+function enableShopHover(marker) {
+  let closeTimer;
+  const keepOpen = () => window.clearTimeout(closeTimer);
+  const closeSoon = () => {
+    keepOpen();
+    closeTimer = window.setTimeout(() => marker.closePopup(), 200);
+  };
+  marker.on('mouseover', () => {
+    keepOpen();
+    marker.openPopup();
+  });
+  marker.on('mouseout', closeSoon);
+  marker.on('popupopen', ({ popup }) => {
+    const card = popup.getElement();
+    card.addEventListener('mouseenter', keepOpen);
+    card.addEventListener('mouseleave', closeSoon);
+  });
+  marker.on('popupclose', ({ popup }) => {
+    keepOpen();
+    const card = popup.getElement();
+    card.removeEventListener('mouseenter', keepOpen);
+    card.removeEventListener('mouseleave', closeSoon);
+  });
+  marker.on('remove', keepOpen);
+}
+
 export default function MapPage() {
+  const [params, setParams] = useSearchParams();
+  const selectedId = params.get('business');
   const [filters, setFilters] = useState(emptyFilters);
+  const [moreFilters, setMoreFilters] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const mapRef = useRef(null);
   const [options, setOptions] = useState({ categories: [], areas: [] });
   const [businesses, setBusinesses] = useState([]);
   const [error, setError] = useState('');
@@ -20,37 +49,66 @@ export default function MapPage() {
   // 1. Create the map once
   useEffect(() => {
     const map = L.map(mapDiv.current).setView(DHAKA_CENTER, 12);
-    if (GEO_KEY) L.tileLayer(`https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${GEO_KEY}`, {
-      maxZoom: 18,
-      updateWhenIdle: true,
-      updateWhenZooming: false,
-      keepBuffer: 1,
-      attribution: '© Geoapify, © OpenStreetMap contributors',
-    }).addTo(map);
+    addBusinessMapTiles(map);
+    mapRef.current = map;
     layerRef.current = L.layerGroup().addTo(map);
     apiRequest('/businesses/filters').then(setOptions).catch((e) => setError(e.message));
-    return () => map.remove();
+    const resize = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+    resize.observe(mapDiv.current);
+    return () => { resize.disconnect(); map.remove(); };
   }, []);
 
-  // 2. Load businesses (called on first load and on every search)
-  async function search(event, activeFilters = filters) {
-    if (event) event.preventDefault();
-    const params = new URLSearchParams({ limit: '50' });
-    Object.entries(activeFilters).forEach(([key, value]) => { if (value !== '') params.set(key, value); });
-    try {
-      const { data } = await apiRequest(`/businesses?${params}`);
-      setBusinesses(data);
-      trackBusinessImpressions(data.map((item) => item.id), 'map_page');
-      setError('');
-    } catch (e) { setError(e.message); }
+  useEffect(() => {
+    const controller = new AbortController();
+    const values = Object.fromEntries(Object.keys(emptyFilters).map(key => [key, params.get(key) || '']));
+    setFilters(values);
+    setLoading(true);
+    setError('');
+    setBusinesses([]);
+    async function load() {
+      try {
+        const query = new URLSearchParams(Object.entries(values).filter(([, value]) => value !== ''));
+        query.set('limit', '50');
+        const { data } = await apiRequest('/businesses?' + query, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        let items = data;
+        let selected = data.find(item => item.id === selectedId);
+        if (selectedId && !selected) {
+          // A shared shop can fall outside the map's regular results page.
+          setBusinesses(data);
+          const result = await apiRequest('/businesses/' + encodeURIComponent(selectedId), { signal: controller.signal });
+          if (controller.signal.aborted) return;
+          selected = result.business;
+          items = [selected, ...data];
+        }
+        if (selected) {
+          setFilters(current => current.search === values.search ? { ...current, search: selected.name } : current);
+        }
+        setBusinesses(items);
+        trackBusinessImpressions(items.map(item => item.id), 'map_page');
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [params, selectedId]);
+
+  function search(event) {
+    event.preventDefault();
+    setMoreFilters(false);
+    setParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '')));
   }
-  useEffect(() => { search(); }, []);
 
   // 3. Redraw markers whenever the results change
   useEffect(() => {
     const layer = layerRef.current;
     layer.clearLayers();
-    businesses.filter((b) => b.latitude && b.longitude).forEach((b) => {
+    const points = [];
+    let selectedMarker;
+    businesses.filter((b) => b.latitude != null && b.longitude != null).forEach((b) => {
       const box = document.createElement('div');
       const title = document.createElement('strong');
       title.textContent = b.name;
@@ -58,50 +116,78 @@ export default function MapPage() {
       link.href = `/businesses/${b.id}`;
       link.textContent = 'View virtual shop';
       link.addEventListener('click', () => trackShopClick(b.id, 'map_page'));
-      box.append(title, document.createElement('br'), `${b.category} · ${b.area || b.city}`, document.createElement('br'), link);
-      L.circleMarker([Number(b.latitude), Number(b.longitude)], { radius: 9, color: '#0a7d4f', fillOpacity: 0.8 })
+      box.className = 'shop-map-card';
+      box.append(title);
+      const details = [b.category, b.area || b.city].filter(Boolean).join(' · ');
+      for (const text of [details, b.address].filter(Boolean)) {
+        const line = document.createElement('span');
+        line.textContent = text;
+        box.append(line);
+      }
+      box.append(link);
+      const point = [Number(b.latitude), Number(b.longitude)];
+      points.push(point);
+      const marker = L.circleMarker(point, { radius: 9, color: '#0a7d4f', fillOpacity: 0.8 })
         .bindPopup(box)
         .addTo(layer);
+      if (window.matchMedia('(any-hover: hover)').matches) enableShopHover(marker);
+      if (b.id === selectedId) selectedMarker = marker;
     });
-  }, [businesses]);
+    if (selectedMarker) {
+      mapRef.current.setView(selectedMarker.getLatLng(), 15, { animate: false });
+      selectedMarker.openPopup();
+    } else if (points.length) {
+      mapRef.current.fitBounds(points, { padding: [24, 24], maxZoom: 15 });
+    }
+  }, [businesses, selectedId]);
 
   function change(key, value) { setFilters({ ...filters, [key]: value }); }
-  function reset() { setFilters(emptyFilters); search(null, emptyFilters); }
+  function reset() { setMoreFilters(false); setFilters(emptyFilters); setParams({}); }
 
   return (
     <section className="page-section map-page">
-      <h1>Find businesses in Dhaka</h1>
-      {!GEO_KEY && <p>Add VITE_GEOAPIFY_KEY to client/.env to show the map.</p>}
+      <div className="map-viewport">
+      <h1>Find businesses on the map</h1>
       {error && <p role="alert">{error}</p>}
 
       <form className="map-filters" onSubmit={search}>
-        <input placeholder="Search by name" value={filters.search} onChange={(e) => change('search', e.target.value)} />
-        <select value={filters.category} onChange={(e) => change('category', e.target.value)}>
+        <label className="map-name">Business name<input placeholder="Search by name" value={filters.search} onChange={(e) => change('search', e.target.value)} /></label>
+        <div id="map-extra-filters" className="map-extra-filters" data-open={moreFilters}>
+        <label>Category<select value={filters.category} onChange={(e) => change('category', e.target.value)}>
           <option value="">All categories</option>
           {options.categories.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
-        <select value={filters.area} onChange={(e) => change('area', e.target.value)}>
+        </select></label>
+        <label>Area<select value={filters.area} onChange={(e) => change('area', e.target.value)}>
           <option value="">All areas</option>
           {options.areas.map((a) => <option key={a} value={a}>{a}</option>)}
-        </select>
-        <input type="number" min="0" placeholder="Min price" value={filters.minPrice} onChange={(e) => change('minPrice', e.target.value)} />
-        <input type="number" min="0" placeholder="Max price" value={filters.maxPrice} onChange={(e) => change('maxPrice', e.target.value)} />
-        <button className="button">Search</button>
-        <button type="button" className="category-tab" onClick={reset}>Clear</button>
+        </select></label>
+        <label>Min price (BDT)<input type="number" min="0" step="any" placeholder="Any" value={filters.minPrice} onChange={(e) => change('minPrice', e.target.value)} /></label>
+        <label>Max price (BDT)<input type="number" min="0" step="any" placeholder="Any" value={filters.maxPrice} onChange={(e) => change('maxPrice', e.target.value)} /></label>
+        </div>
+        <div className="map-filter-actions"><button className="button button-small">Search map</button>
+        <button type="button" className="category-tab map-filter-toggle" aria-controls="map-extra-filters" aria-expanded={moreFilters} onClick={() => setMoreFilters(!moreFilters)}>Filters</button>
+        <button type="button" className="category-tab" onClick={reset}>Clear filters</button></div>
       </form>
 
       <div ref={mapDiv} className="map-box" />
+      </div>
 
-      <h2>{businesses.length} result(s)</h2>
-      <div className="directory-grid">
-        {businesses.map((b) => (
-          <article className="directory-card" key={b.id}>
-            <p className="eyebrow">{b.category} · {b.area || b.city}</p>
-            <h3>{b.name}</h3>
-            {b.min_price && <p>Price: ৳{Number(b.min_price)} – ৳{Number(b.max_price)}</p>}
-            <Link className="button button-small" to={`/businesses/${b.id}`} state={{ source: 'map_page' }} onClick={() => trackShopClick(b.id, 'map_page')}>View virtual shop</Link>
-          </article>
-        ))}
+      <h2 aria-live="polite">{loading ? 'Loading businesses…' : businesses.length + (businesses.length === 1 ? ' result' : ' results')}</h2>
+      <div className="directory-grid map-results">
+        {businesses.map((b) => {
+          const thumbnail = b.cover_image_url || b.logo_url;
+          return (
+            <article className="directory-card map-result" key={b.id}>
+              {thumbnail && <img src={thumbnail} alt="" loading="lazy" decoding="async" />}
+              <div>
+                <p className="eyebrow">{b.category} · {b.area || b.city}</p>
+                <h3>{b.name}</h3>
+                {b.min_price && <p>Price: ৳{Number(b.min_price)} – ৳{Number(b.max_price)}</p>}
+                <Link className="button button-small" to={`/businesses/${b.id}`} state={{ source: 'map_page' }} onClick={() => trackShopClick(b.id, 'map_page')}>View virtual shop</Link>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </section>
   );

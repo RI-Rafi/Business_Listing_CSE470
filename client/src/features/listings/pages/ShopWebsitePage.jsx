@@ -1,3 +1,4 @@
+import BusinessMapLink from '../../map-search/BusinessMapLink.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 
@@ -105,7 +106,7 @@ export default function ShopWebsitePage() {
           <article className="shop-website-info-card">
             <p className="eyebrow">Location</p>
             <h3>Visit us</h3>
-            <p>{business.address || [business.area, business.city].filter(Boolean).join(', ') || 'Local storefront'}</p>
+            <div className="business-address"><span>{business.address || [business.area, business.city].filter(Boolean).join(', ') || 'Local storefront'}</span><BusinessMapLink business={business} /></div>
           </article>
           <article className="shop-website-info-card">
             <p className="eyebrow">Contact</p>
