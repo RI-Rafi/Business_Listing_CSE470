@@ -170,6 +170,10 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
 .service-break, .service-pending { background: #fff0dc; border-color: #efbd7b; }
 .service-person-config { background: #f8faff; border: 1px solid var(--line); border-radius: .8rem; display: grid; gap: .7rem; margin-top: .8rem; padding: 1rem; }
 .service-person-config label, .service-controls label { display: grid; gap: .3rem; }
+.service-seat-picker { border: 1px solid var(--line); border-radius: .7rem; display: grid; gap: .6rem; margin: 0; padding: .8rem; }
+.service-seat-picker > div { display: flex; flex-wrap: wrap; gap: .45rem; }
+.service-seat-picker button[aria-pressed="true"] { background: var(--blue); color: white; }
+.service-seat-picker button:disabled { cursor: not-allowed; opacity: .5; }
 .service-person-config input, .service-controls input { max-width: 15rem; }
 .service-controls { align-items: center; display: flex; flex-wrap: wrap; gap: .45rem; }
 .service-controls > button:not(.category-tab) { background: white; border: 1px solid var(--line); border-radius: 50%; cursor: pointer; height: 2rem; width: 2rem; }

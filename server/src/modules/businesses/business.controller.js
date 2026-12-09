@@ -78,6 +78,9 @@ export async function createBusiness(request, response, next) {
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 160 || typeof category !== 'string' || !category.trim() || category.length > 100) {
       return response.status(400).json({ message: 'Add a business name and category to continue.' });
     }
+    const serviceRequired = Boolean(request.body.servicePersonRequired);
+    const seatCount = Math.max(0, Math.min(100, Number(request.body.seatCount) || 0));
+    if (serviceRequired && seatCount < 1) return response.status(400).json({ message: 'Set at least one service person seat.' });
     const normalizedWebsite = normalizeWebsiteUrl(websiteUrl);
     if (!normalizedWebsite.valid) {
       return response.status(400).json({ message: 'Enter a valid website URL starting with http:// or https://.' });
@@ -89,7 +92,7 @@ export async function createBusiness(request, response, next) {
       `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, website_url, area, latitude, longitude, status, service_person_required, service_seat_count)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', $13, $14)
        RETURNING id, name, description, category, city, address, logo_url, website_url`,
-      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, Boolean(request.body.servicePersonRequired), Math.max(0, Math.min(100, Number(request.body.seatCount) || 0))],
+      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), String(address).slice(0, 500), photo || null, normalizedWebsite.url, geo?.area ?? null, geo?.lat ?? null, geo?.lng ?? null, serviceRequired, seatCount],
     );
     response.status(201).json({ business: result.rows[0] });
   } catch (error) { next(error); }

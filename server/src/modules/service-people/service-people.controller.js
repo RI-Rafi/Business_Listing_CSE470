@@ -24,7 +24,7 @@ export async function getServicePeople(req, res, next) {
               (sp.status='booked' AND sp.customer_id=$2::uuid) AS booked_by_me,
               CASE WHEN b.owner_id=$2::uuid THEN u.email ELSE NULL END AS email
        FROM business_service_people sp JOIN businesses b ON b.id=sp.business_id JOIN users u ON u.id=sp.user_id
-       WHERE sp.business_id=$1 AND sp.accepted_at IS NOT NULL ORDER BY sp.seat_number NULLS LAST, sp.created_at`,
+       WHERE sp.business_id=$1 AND (sp.accepted_at IS NOT NULL OR b.owner_id=$2::uuid OR sp.user_id=$2::uuid) ORDER BY sp.seat_number NULLS LAST, sp.created_at`,
       [req.params.businessId, req.user?.sub || null]);
     const config = await query('SELECT service_person_required AS required, service_seat_count AS "seatCount" FROM businesses WHERE id=$1', [req.params.businessId]);
     res.json({ data: result.rows, settings: config.rows[0] || { required: false, seatCount: 0 } });
@@ -35,6 +35,9 @@ export async function configureServicePeople(req, res, next) {
   try {
     if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
     const count = Math.max(0, Math.min(100, Number(req.body.seatCount) || 0));
+    if (req.body.required && count < 1) return res.status(400).json({ message: 'A required service person needs at least one seat.' });
+    const assigned = await query('SELECT COUNT(*)::int AS count FROM business_service_people WHERE business_id=$1', [req.params.businessId]);
+    if (assigned.rows[0].count > count) return res.status(409).json({ message: 'The seat limit cannot be lower than the number of appointed service people.' });
     const occupied = await query('SELECT COUNT(*)::int AS count FROM business_service_people WHERE business_id=$1 AND seat_number>$2', [req.params.businessId, count]);
     if (occupied.rows[0].count) return res.status(409).json({ message: 'Move service people out of seats above this number before reducing seats.' });
     const result = await query('UPDATE businesses SET service_person_required=$1, service_seat_count=$2 WHERE id=$3 RETURNING service_person_required, service_seat_count', [Boolean(req.body.required), count, req.params.businessId]);
@@ -51,7 +54,8 @@ export async function assignServicePerson(req, res, next) {
     if (!user.rowCount) return res.status(404).json({ message: 'No active Business Listing account uses that email.' });
     if (user.rows[0].id === req.user.sub) return res.status(400).json({ message: 'Assign another account as the service person.' });
     const shop = await query('SELECT name, service_seat_count FROM businesses WHERE id=$1', [req.params.businessId]);
-    if (shop.rows[0].service_seat_count > 0 && (!Number.isInteger(Number(seatNumber)) || Number(seatNumber) < 1 || Number(seatNumber) > shop.rows[0].service_seat_count)) return res.status(400).json({ message: `Choose a seat between 1 and ${shop.rows[0].service_seat_count}.` });
+    if (shop.rows[0].service_seat_count < 1) return res.status(400).json({ message: 'Set the business seat limit before appointing service people.' });
+    if (!Number.isInteger(Number(seatNumber)) || Number(seatNumber) < 1 || Number(seatNumber) > shop.rows[0].service_seat_count) return res.status(400).json({ message: `Choose a seat between 1 and ${shop.rows[0].service_seat_count}.` });
     if (seatNumber !== null && seatNumber !== '') {
       const occupied = await query('SELECT id FROM business_service_people WHERE business_id=$1 AND seat_number=$2 AND user_id<>$3', [req.params.businessId, Number(seatNumber), user.rows[0].id]);
       if (occupied.rowCount) return res.status(409).json({ message: 'That seat is already assigned to a service person.' });
