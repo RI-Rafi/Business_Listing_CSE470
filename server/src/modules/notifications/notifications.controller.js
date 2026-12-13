@@ -158,12 +158,15 @@ export async function respondToNotification(request, response, next) {
 }
 
 export async function broadcastNotification(request, response) {
-  const { businessId, type, title, message } = request.validated.body;
+  const { businessId, type, title, message, startsAt } = request.validated.body;
+  if (startsAt && Date.parse(startsAt) <= Date.now()) {
+    return response.status(400).json({ message: 'Choose a future start time for an advance notice.' });
+  }
   const sent = await withNotificationTransaction(async (client, writer) => {
     const { rows } = await client.query('SELECT name FROM businesses WHERE id=$1 AND owner_id=$2 FOR SHARE',
       [businessId, request.user.sub]);
     if (!rows.length) throw Object.assign(new Error('Business not found.'), { status: 404 });
-    return writer.notifySubscribers({ businessId, type, title, message, data: { businessName: rows[0].name } });
+    return writer.notifySubscribers({ businessId, type, title, message, data: { businessName: rows[0].name, startsAt } });
   });
   response.status(201).json({ sent });
 }

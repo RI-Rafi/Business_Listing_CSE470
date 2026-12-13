@@ -25,7 +25,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export async function listBusinesses(request, response, next) {
   try {
-    const businesses = await findBusinesses(request.validated.query);
+    const businesses = await findBusinesses(request.validated.query, request.user?.sub);
     response.json({ data: businesses });
   } catch (error) {
     next(error);
@@ -60,6 +60,7 @@ export async function getBusiness(request, response, next) {
               b.name, b.description, b.category, b.city, b.area, b.address, b.latitude, b.longitude,
               b.phone, b.email, b.website_url, b.logo_url, b.cover_image_url, b.is_verified,
               (SELECT COUNT(*)::int FROM bookmarks bk WHERE bk.business_id = b.id) AS bookmark_count,
+              EXISTS(SELECT 1 FROM business_subscriptions WHERE business_id=b.id AND customer_id=$2) AS is_subscribed,
               CASE WHEN $2::uuid IS NULL THEN FALSE
                    ELSE EXISTS(SELECT 1 FROM bookmarks bk WHERE bk.business_id = b.id AND bk.customer_id = $2::uuid)
               END AS is_bookmarked
@@ -293,53 +294,58 @@ function escapeHtml(value) {
   })[character]);
 }
 
+export async function placeItemRequest(client, writer, { customerId, businessId, itemId, quantity, marketOnly = false, requireAvailableStock = false }) {
+  const marketFilter = marketOnly ? "AND LOWER(b.category) IN ('market','grocery','groceries')" : '';
+  const found = await client.query(
+    `SELECT p.id AS product_id, p.name AS product_name, p.stock_quantity,
+            b.id AS business_id, b.name AS business_name, b.owner_id,
+            u.id AS customer_id, u.full_name AS customer_name, u.email AS customer_email
+     FROM products p
+     JOIN businesses b ON b.id = p.business_id
+     JOIN users u ON u.id = $1
+     WHERE p.id = $2 AND b.id = $3 AND p.is_active = TRUE ${marketFilter}
+     FOR UPDATE OF p`,
+    [customerId, itemId, businessId],
+  );
+  if (!found.rowCount) {
+    throw Object.assign(new Error(marketOnly ? 'That item is not available for request.' : 'Item not found.'), { status: marketOnly ? 400 : 404 });
+  }
+
+  const item = found.rows[0];
+  if (item.owner_id === customerId) {
+    throw Object.assign(new Error('You cannot request an item from your own business.'), { status: 400 });
+  }
+  if (requireAvailableStock && item.stock_quantity < quantity) {
+    throw Object.assign(new Error('That quantity is not currently available.'), { status: 400 });
+  }
+
+  const inserted = await client.query(
+    'INSERT INTO item_requests(product_id, customer_id, quantity) VALUES ($1, $2, $3) RETURNING id, product_id, customer_id, quantity, status, created_at',
+    [item.product_id, item.customer_id, quantity],
+  );
+  const requester = item.customer_name || item.customer_email;
+  await writer.createNotification({
+    userId: item.owner_id, type: 'item_request',
+    title: `${item.business_name} received an item request`,
+    message: `<p>${escapeHtml(requester)} requested ${quantity} × <strong>${escapeHtml(item.product_name)}</strong> from ${escapeHtml(item.business_name)}.</p>`,
+    data: {
+      requestId: inserted.rows[0].id, businessId: item.business_id,
+      productId: item.product_id, productName: item.product_name,
+      customerId: item.customer_id, customerName: requester, quantity,
+    },
+  });
+  return inserted.rows[0];
+}
+
 async function createItemRequest(req, res, next, { marketOnly = false, requireAvailableStock = false } = {}) {
   const quantity = Number(req.body.quantity);
   if (!Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ message: 'Choose a valid quantity.' });
 
   try {
-    const request = await withNotificationTransaction(async (client, writer) => {
-      const marketFilter = marketOnly ? "AND LOWER(b.category) IN ('market','grocery','groceries')" : '';
-      const found = await client.query(
-        `SELECT p.id AS product_id, p.name AS product_name, p.stock_quantity,
-                b.id AS business_id, b.name AS business_name, b.owner_id,
-                u.id AS customer_id, u.full_name AS customer_name, u.email AS customer_email
-         FROM products p
-         JOIN businesses b ON b.id = p.business_id
-         JOIN users u ON u.id = $1
-         WHERE p.id = $2 AND b.id = $3 AND p.is_active = TRUE ${marketFilter}
-         FOR UPDATE OF p`,
-        [req.user.sub, req.params.itemId, req.params.businessId],
-      );
-      if (!found.rowCount) {
-        throw Object.assign(new Error(marketOnly ? 'That item is not available for request.' : 'Item not found.'), { status: marketOnly ? 400 : 404 });
-      }
-
-      const item = found.rows[0];
-      if (item.owner_id === req.user.sub) {
-        throw Object.assign(new Error('You cannot request an item from your own business.'), { status: 400 });
-      }
-      if (requireAvailableStock && item.stock_quantity < quantity) {
-        throw Object.assign(new Error('That quantity is not currently available.'), { status: 400 });
-      }
-
-      const inserted = await client.query(
-        'INSERT INTO item_requests(product_id, customer_id, quantity) VALUES ($1, $2, $3) RETURNING id, product_id, customer_id, quantity, status, created_at',
-        [item.product_id, item.customer_id, quantity],
-      );
-      const requester = item.customer_name || item.customer_email;
-      await writer.createNotification({
-        userId: item.owner_id, type: 'item_request',
-        title: `${item.business_name} received an item request`,
-        message: `<p>${escapeHtml(requester)} requested ${quantity} × <strong>${escapeHtml(item.product_name)}</strong> from ${escapeHtml(item.business_name)}.</p>`,
-        data: {
-          requestId: inserted.rows[0].id, businessId: item.business_id,
-          productId: item.product_id, productName: item.product_name,
-          customerId: item.customer_id, customerName: requester, quantity,
-        },
-      });
-      return inserted.rows[0];
-    });
+    const request = await withNotificationTransaction((client, writer) => placeItemRequest(client, writer, {
+      customerId: req.user.sub, businessId: req.params.businessId, itemId: req.params.itemId,
+      quantity, marketOnly, requireAvailableStock,
+    }));
     res.status(201).json({ request });
   } catch (error) { next(error); }
 }

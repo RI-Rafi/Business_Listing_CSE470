@@ -8,6 +8,7 @@ const AuthPage = lazy(() => import('./features/auth/pages/AuthPage.jsx'));
 const ListingsPage = lazy(() => import('./features/listings/pages/ListingsPage.jsx'));
 const NotFoundPage = lazy(() => import('./features/home/pages/NotFoundPage.jsx'));
 const BusinessDetailPage = lazy(() => import('./features/listings/pages/BusinessDetailPage.jsx'));
+const RequestReviewPage = lazy(() => import('./features/listings/pages/RequestReviewPage.jsx'));
 const ShopWebsitePage = lazy(() => import('./features/listings/pages/ShopWebsitePage.jsx'));
 const MapPage = lazy(() => import('./features/map-search/pages/MapPage.jsx'));
 const TrendingPage = lazy(() => import('./features/trending/pages/TrendingPage.jsx'));
@@ -110,7 +111,8 @@ export default function App() {
           <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
           <Route path="/services" element={<ProtectedFeature user={user} loading={loading} from="/services"><MyServicesPage /></ProtectedFeature>} />
           <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
-          <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
+          <Route path="/businesses/:businessId" element={<BusinessDetailPage user={user} />} />
+          <Route path="/requests/:id" element={<ProtectedFeature user={user} loading={loading} from={appLocation.pathname}><RequestReviewPage /></ProtectedFeature>} />
           <Route path="/businesses/:businessId/website" element={<ShopWebsitePage />} />
           <Route path="/trending" element={<TrendingPage />} />
 

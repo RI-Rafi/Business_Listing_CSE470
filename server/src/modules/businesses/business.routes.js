@@ -19,7 +19,7 @@ const listSchema = z.object({
   }),
 });
 
-router.get('/', validate(listSchema), listBusinesses);
+router.get('/', optionalAuth, validate(listSchema), listBusinesses);
 router.get('/mine', requireAuth, listMyBusinesses);
 router.get('/filters', getFilterOptions); // must stay above '/:businessId'
 router.get('/:businessId', optionalAuth, getBusiness);

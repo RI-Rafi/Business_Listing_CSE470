@@ -7,6 +7,10 @@ import OwnerDealsPage from '../../deals/pages/OwnerDealsPage.jsx';
 import OwnerProductManager from '../components/OwnerProductManager.jsx';
 import BusinessThumbnail, { businessPayload } from '../components/BusinessThumbnail.jsx';
 import ServicePeople from '../../services/components/ServicePeople.jsx';
+import ListingPhoto from '../../bookmarks/components/ListingPhoto.jsx';
+import SubscribeButton from '../../subscriptions/SubscribeButton.jsx';
+import useSubscriberCounts from '../../subscriptions/useSubscriberCounts.js';
+import ShopNotificationForm from '../../notifications/components/ShopNotificationForm.jsx';
 
 const categoryOptions = ['Haircut', 'Groceries', 'Stationery', 'Hardware Store', 'Hotel', 'Drycleaning', 'Restaurant', 'Pharmacy', 'Electronics', 'Clothing', 'Bakery', 'Beauty Salon'];
 const DIRECTORY_PAGE_SIZE = 20;
@@ -95,6 +99,11 @@ export default function ListingsPage({ directory = false, user }) {
   const [profile, setProfile] = useState({ fullName: user?.fullName || '', phone: user?.phone || '', avatarUrl: user?.avatarUrl || '' });
   const businessesToShow = directory ? allBusinesses : myBusinesses;
   const [activeTab, setActiveTab] = useState('listings');
+  const counts = useSubscriberCounts(!directory || allBusinesses.some(item => item.owner_id === user.id), user.id);
+
+  function updateSubscription(id, subscribed) {
+    setAllBusinesses(current => current.map(item => item.id === id ? { ...item, is_subscribed: subscribed } : item));
+  }
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -273,16 +282,29 @@ export default function ListingsPage({ directory = false, user }) {
           <div className="owner-profile-actions"><button className="button button-small" onClick={() => setProfileEditing((value) => !value)}>Edit profile</button><button className="button button-small" onClick={startCreateBusiness}>Create Business</button></div>
           {profileEditing && <form className="profile-edit-form" onSubmit={saveProfile}><label><span className="required-label">Full name</span><input required minLength="2" value={profile.fullName} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} /></label><label>Phone number<input type="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></label><label>Profile photo URL<input type="url" value={profile.avatarUrl} onChange={(e) => setProfile({ ...profile, avatarUrl: e.target.value })} /></label><button className="button button-small">Save profile</button></form>}
         </section>}
-        <section className="directory-list" id={!directory ? 'owner-businesses' : undefined}><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={submitDirectorySearch}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}<div className={directory ? "directory-grid" : "directory-grid owner-business-grid"}>{visibleBusinesses.map((item) => <article className="directory-card" key={item.id}>{(item.cover_image_url || item.logo_url) && <img loading="lazy" decoding="async" src={item.cover_image_url || item.logo_url} alt={`${item.name} business`} />}<p className="eyebrow">{item.category}{item.area ? ` · ${item.area}` : ''} · {item.city}</p>
+        <section className="directory-list" id={!directory ? 'owner-businesses' : undefined}><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={submitDirectorySearch}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}<div className={directory ? "directory-grid" : "directory-grid owner-business-grid"}>
+          {visibleBusinesses.map(item => {
+            const owned = !directory || item.owner_id === user.id;
+            return <article className="directory-card subscription-card" key={item.id}>
+              <ListingPhoto business={item} showBookmark={!owned} />
+              <p className="eyebrow">{item.category}{item.area ? ` · ${item.area}` : ''} · {item.city}</p>
               <div className="business-card-title"><h3>{item.name}</h3>
                 {!directory && <button type="button" className="remove-action" onClick={() => removeBusiness(item.id)}>Remove</button>}
               </div>
-              <p>{item.description}</p>{directory ? <Link className="button button-small" to={`/businesses/${item.id}`} state={{ source: 'businesses_page' }} onClick={() => trackShopClick(item.id, 'businesses_page')}>View virtual shop</Link> : <>
+              <p>{item.description}</p>{directory ? <div className="directory-shop-actions">
+                <Link className="button button-small" to={`/businesses/${item.id}`} state={{ source: 'businesses_page' }} onClick={() => trackShopClick(item.id, 'businesses_page')}>View virtual shop</Link>
+                {!owned && <SubscribeButton business={item} onChange={value => updateSubscription(item.id, value)} />}
+              </div> : <>
                 <div className="owner-shop-actions">
                   <Link className="category-tab" to={`/businesses/${item.id}`} state={{ source: 'owner_workspace' }} onClick={() => trackShopClick(item.id, 'owner_workspace')}>View virtual shop</Link>
                   <button type="button" className="category-tab" onClick={() => startEditBusiness(item)}>Edit profile</button>
                 </div>
-                <OwnerProductManager businessId={item.id} /></>}</article>)}</div>{directory && directoryHasMore && <button className="button" disabled={directoryLoadingMore || loading} onClick={loadMoreBusinesses}>{directoryLoadingMore ? 'Loading...' : 'Load more businesses'}</button>}</section>
+                <OwnerProductManager businessId={item.id} />
+                <ShopNotificationForm businessId={item.id} isOwner />
+              </>}
+              {owned && <div className="subscriber-total"><strong>{counts[item.id] ?? '…'}</strong> Subscribers</div>}
+            </article>;
+          })}</div>{directory && directoryHasMore && <button className="button" disabled={directoryLoadingMore || loading} onClick={loadMoreBusinesses}>{directoryLoadingMore ? 'Loading...' : 'Load more businesses'}</button>}</section>
         {!directory && business && editing && <>
           <form id="edit-business-section" className="listing-form business-form edit-business-form" onSubmit={saveBusiness}>
             <h2 className="field-wide">Edit business profile</h2>
