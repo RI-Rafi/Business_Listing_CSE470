@@ -38,7 +38,8 @@ function notificationWriter(db, changed) {
   async function notifySubscribers({ businessId, type, title, message, data = {} }) {
     const result = await db.query(
       `INSERT INTO notifications (user_id, type, title, message, data)
-       SELECT customer_id, $2, $3, $4, $5::jsonb FROM bookmarks WHERE business_id=$1
+       SELECT customer_id, $2, $3, $4, $5::jsonb FROM business_subscriptions
+       WHERE business_id=$1 AND notifications_enabled
        RETURNING user_id`,
       [businessId, type, title.slice(0, 160), sanitizeRichText(message), JSON.stringify({ ...data, businessId })],
     );

@@ -17,10 +17,10 @@ export default function NotificationPanel({ revision, onClose, onChanged }) {
     return () => controller.abort();
   }, [revision]);
 
-  async function act(path, method = 'PATCH', decision) {
+  async function act(path) {
     setError('');
     try {
-      await apiRequest(path, { method, body: decision ? JSON.stringify({ decision }) : undefined });
+      await apiRequest(path, { method: 'PATCH' });
       onChanged();
     } catch (e) { setError(e.message); }
   }
@@ -38,7 +38,7 @@ export default function NotificationPanel({ revision, onClose, onChanged }) {
         <Link to="/notifications/trash" onClick={onClose}>Trash</Link>
       </div>
       <div className="notification-list">
-        {notifications?.map((item) => <NotificationItem key={item.id} notification={item} act={act} />)}
+        {notifications?.map((item) => <NotificationItem key={item.id} notification={item} act={act} onClose={onClose} />)}
         {notifications === null && !error && <p>Loading notifications…</p>}
         {notifications?.length === 0 && <p className="empty-notifications">You are all caught up.</p>}
       </div>

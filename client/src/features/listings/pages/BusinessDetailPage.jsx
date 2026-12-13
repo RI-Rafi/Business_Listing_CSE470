@@ -1,4 +1,6 @@
 import BusinessMapLink from '../../map-search/BusinessMapLink.jsx';
+import ListingPhoto from '../../bookmarks/components/ListingPhoto.jsx';
+import SubscribeButton from '../../subscriptions/SubscribeButton.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
@@ -25,17 +27,14 @@ function loadRecommendedIds() {
   }
 }
 
-export default function BusinessDetailPage() {
+export default function BusinessDetailPage({ user }) {
   const { businessId } = useParams();
   const location = useLocation();
   const [business, setBusiness] = useState(null);
   const [products, setProducts] = useState([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [isOwner, setIsOwner] = useState(false);
-  const [isBookmarked, setIsBookmarked] = useState(false);
-  const [bookmarkCount, setBookmarkCount] = useState(0);
-  const [bookmarkPending, setBookmarkPending] = useState(false);
+  const isOwner = Boolean(user && user.id === business?.owner_id);
   const [recommended, setRecommended] = useState(() => loadRecommendedIds().has(businessId));
   const [selectedProductId, setSelectedProductId] = useState(null);
   const [requestQuantities, setRequestQuantities] = useState({});
@@ -47,22 +46,11 @@ export default function BusinessDetailPage() {
     setRecommended(loadRecommendedIds().has(businessId));
 
     apiRequest(`/businesses/${businessId}`)
-      .then(async ({ business: value }) => {
+      .then(({ business: value }) => {
         setBusiness(value);
-        setIsBookmarked(Boolean(value.is_bookmarked));
-        setBookmarkCount(Number(value.bookmark_count || 0));
 
         const visitSource = location.state?.source || 'direct';
         trackShopVisit(value.id, visitSource);
-
-        if (localStorage.getItem('local-listing-token')) {
-          try {
-            const { data } = await apiRequest('/businesses/mine');
-            setIsOwner(data.some((owned) => String(owned.id) === String(businessId)));
-          } catch {
-            // Ignore when signed-in session lacks owner businesses or expired.
-          }
-        }
       })
       .catch((e) => setError(e.message));
 
@@ -94,26 +82,6 @@ export default function BusinessDetailPage() {
     };
   }, [business?.id]);
 
-  async function toggleBookmark() {
-    if (!business) return;
-    if (!localStorage.getItem('local-listing-token')) {
-      setNotice('Sign in to save this virtual shop to your bookmarks.');
-      return;
-    }
-    setBookmarkPending(true);
-    setNotice('');
-    try {
-      const method = isBookmarked ? 'DELETE' : 'POST';
-      const result = await apiRequest(`/businesses/${business.id}/bookmark`, { method });
-      setIsBookmarked(result.bookmarked);
-      setBookmarkCount(result.bookmarkCount);
-      setNotice(result.bookmarked ? 'Shop saved to bookmarks.' : 'Removed from bookmarks.');
-    } catch (e) {
-      setNotice(e.message);
-    } finally {
-      setBookmarkPending(false);
-    }
-  }
 
   function handleRecommend() {
     if (!business) return;
@@ -176,7 +144,7 @@ export default function BusinessDetailPage() {
 
   return (
     <section className="shop-detail">
-      {business.logo_url && <img src={business.logo_url} alt={business.name} />}
+      <ListingPhoto key={business.id} business={business} showBookmark={!isOwner} detail />
       <p className="eyebrow">
         {business.category}
         {business.area ? ` · ${business.area}` : ''}
@@ -199,18 +167,8 @@ export default function BusinessDetailPage() {
         >
           {recommended ? '★ Recommended' : '☆ Recommend'}
         </button>
-        {!isOwner && (
-          <button
-            type="button"
-            className={`shop-action-pill${isBookmarked ? ' is-active' : ''}`}
-            onClick={toggleBookmark}
-            title="Save this shop to receive its notifications"
-            disabled={bookmarkPending}
-            aria-pressed={isBookmarked}
-          >
-            {isBookmarked ? 'Saved' : 'Save shop'} ({bookmarkCount})
-          </button>
-        )}
+        {!isOwner && <SubscribeButton key={business.id} business={business}
+          onChange={value => setBusiness(current => ({ ...current, is_subscribed: value }))} />}
         <ShareBusinessButton
           businessId={business.id}
           businessName={business.name}

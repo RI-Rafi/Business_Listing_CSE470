@@ -1,4 +1,4 @@
-import { query } from '../../config/database.js';
+import { pool, query } from '../../config/database.js';
 import { registerNotificationResponseHandler, withNotificationTransaction } from '../notifications/notification.service.js';
 
 async function isOwner(businessId, userId) {
@@ -6,14 +6,20 @@ async function isOwner(businessId, userId) {
   return result.rowCount > 0;
 }
 
-async function expirePendingBookings(filter, params) {
-  const expired = await query(
+async function expirePendingBookings(filter, params, db = pool) {
+  const expired = await db.query(
     `UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL,
      booking_expires_at=NULL, booking_accepted_at=NULL WHERE status='booked' AND booking_expires_at<=NOW() AND ${filter} RETURNING id`, params);
   if (expired.rowCount) {
-    await query(`UPDATE notifications SET is_deleted=TRUE, deleted_at=NOW(), read_at=COALESCE(read_at,NOW())
+    await db.query(`UPDATE notifications SET is_deleted=TRUE, deleted_at=NOW(), read_at=COALESCE(read_at,NOW())
       WHERE type='service_booking' AND data->>'servicePersonId'=ANY($1::text[])`, [expired.rows.map((row) => row.id)]);
   }
+}
+
+async function refreshAvailability(db, filter, params) {
+  await expirePendingBookings(filter, params, db);
+  await db.query(`UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL
+    WHERE ${filter} AND status IN ('busy','break') AND status_until<=NOW()`, params);
 }
 
 export async function listMyServicePeople(req, res, next) {
@@ -26,8 +32,7 @@ export async function listMyServicePeople(req, res, next) {
 
 export async function getServicePeople(req, res, next) {
   try {
-    await expirePendingBookings('business_id=$1', [req.params.businessId]);
-    await query(`UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL WHERE business_id=$1 AND status IN ('busy','break') AND status_until<=NOW()`, [req.params.businessId]);
+    await refreshAvailability(pool, 'business_id=$1', [req.params.businessId]);
     const result = await query(
       `SELECT sp.id, sp.service_name, sp.seat_number, sp.status, sp.status_until, sp.booking_expires_at, sp.booking_accepted_at, sp.service_duration_minutes,
               CASE WHEN b.owner_id=$2::uuid THEN sp.hourly_wage ELSE NULL END AS hourly_wage,
@@ -147,19 +152,23 @@ export async function updateServicePersonWage(req, res, next) {
   } catch (error) { next(error); }
 }
 
+export async function reserveServicePerson(client, writer, customerId, personId, businessId = null) {
+  if (businessId) await refreshAvailability(client, 'id=$1 AND business_id=$2', [personId, businessId]);
+  const { rows } = await client.query(
+    `UPDATE business_service_people SET status='booked', customer_id=$1, status_until=NULL, booking_expires_at=NOW()+INTERVAL '2 minutes', booking_accepted_at=NULL
+     WHERE id=$2 AND accepted_at IS NOT NULL AND status='available' AND user_id<>$1 AND ($3::uuid IS NULL OR business_id=$3) RETURNING id,user_id,service_name,business_id`, [customerId, personId, businessId]);
+  if (!rows.length) throw Object.assign(new Error('This service person is no longer available.'), { status: 409 });
+  await writer.createNotification({
+    userId: rows[0].user_id, type: 'service_booking', title: 'Customer booked your service',
+    message: `A customer booked your ${rows[0].service_name} service. Mark them present when they arrive.`,
+    data: { servicePersonId: rows[0].id, businessId: rows[0].business_id, actions: ['open_service'] },
+  });
+}
+
 export async function bookServicePerson(req, res, next) {
   try {
-    await withNotificationTransaction(async (client, writer) => {
-      const { rows } = await client.query(
-        `UPDATE business_service_people SET status='booked', customer_id=$1, status_until=NULL, booking_expires_at=NOW()+INTERVAL '2 minutes', booking_accepted_at=NULL
-         WHERE id=$2 AND accepted_at IS NOT NULL AND status='available' AND user_id<>$1 RETURNING id,user_id,service_name,business_id`, [req.user.sub, req.params.id]);
-      if (!rows.length) throw Object.assign(new Error('This service person is no longer available.'), { status: 409 });
-      await writer.createNotification({
-        userId: rows[0].user_id, type: 'service_booking', title: 'Customer booked your service',
-        message: `A customer booked your ${rows[0].service_name} service. Mark them present when they arrive.`,
-        data: { servicePersonId: rows[0].id, businessId: rows[0].business_id, actions: ['open_service'] },
-      });
-    });
+    await withNotificationTransaction((client, writer) =>
+      reserveServicePerson(client, writer, req.user.sub, req.params.id));
     res.json({ booked: true });
   } catch (error) { next(error); }
 }

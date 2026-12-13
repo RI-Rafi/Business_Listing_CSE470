@@ -1,0 +1,38 @@
+.listing-photo { position: relative; }
+.listing-photo img { display: block; }
+.shop-detail .listing-photo img { width: 100%; max-height: 420px; object-fit: cover; border-radius: 1rem; }
+.listing-photo:has(.photo-bookmark) { min-height: 2.8rem; }
+.photo-bookmark {
+  position: absolute; top: .4rem; left: .4rem; display: grid; place-items: center;
+  width: 2.3rem; height: 2.3rem; border-radius: .6rem; border: 1px solid #ffffff80;
+  background: rgb(255 255 255 / 78%); color: var(--ink); cursor: pointer;
+}
+.photo-bookmark[aria-pressed="true"] { color: var(--blue); }
+.photo-bookmark svg { width: 1.15rem; height: 1.35rem; }
+.subscribe-button {
+  background: #e1e3e6; border: 0; border-radius: 999px; color: #273444; cursor: pointer;
+  font-size: .82rem; font-weight: 750; padding: .65rem 1rem;
+}
+.subscribe-button[aria-pressed="true"] { background: #4BB6E6; color: #102e42; }
+.directory-card.subscription-card { display: flex; flex-direction: column; align-items: stretch; }
+.directory-shop-actions, .subscription-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.subscriber-total { display: flex; align-items: center; gap: .45rem; margin-top: auto; padding-top: 1rem; color: var(--muted); font-size: .85rem; }
+.subscriber-total strong { display: grid; place-items: center; min-width: 2.25rem; aspect-ratio: 1; border-radius: .4rem; padding: .25rem; background: var(--blue-pale); color: var(--ink); }
+.subscription-dialog { width: min(30rem, calc(100% - 2rem)); max-height: 88vh; overflow: auto; padding: 1.4rem; border: 1px solid var(--line); border-radius: 1rem; color: var(--ink); }
+.subscription-dialog::backdrop { background: rgb(13 31 54 / 48%); }
+.subscription-dialog header { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; margin-bottom: 1.2rem; }
+.subscription-dialog h2, .subscription-dialog .eyebrow { margin: 0 0 .3rem; }
+.dialog-close { border: 0; border-radius: .5rem; background: var(--paper); color: var(--ink); font-size: 1.4rem; padding: .1rem .6rem; cursor: pointer; }
+.subscription-dialog form, .subscription-dialog fieldset { display: grid; gap: .8rem; }
+.subscription-dialog fieldset { margin: 0; padding: .8rem; border: 1px solid var(--line); border-radius: .6rem; min-width: 0; }
+.subscription-dialog legend { padding: 0 .25rem; font-weight: 700; }
+.subscription-dialog label, .booking-option { display: flex; align-items: center; gap: .55rem; }
+.subscription-dialog input[type="checkbox"] { flex: none; width: 1.05rem; height: 1.05rem; }
+.subscription-dialog p, .subscription-dialog small { margin: 0; }
+.booking-options { max-height: 14rem; overflow: auto; }
+.booking-option { justify-content: space-between; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.booking-option small { display: block; color: var(--muted); }
+.booking-quantity input { width: 4rem; }
+.subscription-dialog .booking-time { align-items: stretch; flex-direction: column; }
+.booking-time input, .booking-quantity input { padding: .4rem; border-radius: .35rem; border: 1px solid var(--line); }
+.unsubscribe-link { background: none; border: 0; color: var(--ink); cursor: pointer; text-decoration: underline; }
