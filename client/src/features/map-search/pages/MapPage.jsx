@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
 import { addBusinessMapTiles, DHAKA_CENTER } from '../business-map.js';
+import ShopImage from '../../../components/ShopImage.jsx';
 import { apiRequest } from '../../../api/http.js';
 import { trackBusinessImpressions, trackShopClick } from '../../../api/analytics.js';
 
@@ -175,10 +176,9 @@ export default function MapPage() {
       <h2 aria-live="polite">{loading ? 'Loading businesses…' : businesses.length + (businesses.length === 1 ? ' result' : ' results')}</h2>
       <div className="directory-grid map-results">
         {businesses.map((b) => {
-          const thumbnail = b.cover_image_url || b.logo_url;
           return (
             <article className="directory-card map-result" key={b.id}>
-              {thumbnail && <img src={thumbnail} alt="" loading="lazy" decoding="async" />}
+              <ShopImage business={b} preferCover />
               <div>
                 <p className="eyebrow">{b.category} · {b.area || b.city}</p>
                 <h3>{b.name}</h3>

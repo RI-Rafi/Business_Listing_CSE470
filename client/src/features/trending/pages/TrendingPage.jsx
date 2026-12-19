@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import ShopImage from '../../../components/ShopImage.jsx';
 import { apiRequest } from '../../../api/http.js';
 import {
   isSafeHttpUrl,
@@ -56,7 +57,12 @@ export default function TrendingPage() {
     data: [],
   });
 
+  const activeLoad = useRef(null);
   const loadTrending = useCallback(async () => {
+    activeLoad.current?.abort();
+    const controller = new AbortController();
+    activeLoad.current = controller;
+    const { signal } = controller;
     setLoading(true);
     setError('');
     const params = new URLSearchParams({
@@ -70,7 +76,8 @@ export default function TrendingPage() {
     if (search) params.set('search', search);
 
     try {
-      const response = await apiRequest(`/analytics/trending?${params}`);
+      const response = await apiRequest(`/analytics/trending?${params}`, { signal });
+      if (signal.aborted) return;
       setPayload(response);
       if (response.data?.length) {
         trackBusinessImpressions(
@@ -79,14 +86,15 @@ export default function TrendingPage() {
         );
       }
     } catch (requestError) {
-      setError(requestError.message);
+      if (!signal.aborted) setError(requestError.message);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [area, category, includeUnvisited, search, sort, windowRange]);
 
   useEffect(() => {
     loadTrending();
+    return () => activeLoad.current?.abort();
   }, [loadTrending]);
 
   function handleSearchSubmit(event) {
@@ -226,7 +234,7 @@ export default function TrendingPage() {
         </p>
       )}
 
-      {loading ? (
+      {loading && !shops.length ? (
         <section className="trending-empty"><p>Calculating trending rankings…</p></section>
       ) : shops.length === 0 ? (
         <section className="trending-empty">
@@ -256,13 +264,11 @@ export default function TrendingPage() {
                     <span className={`trending-rank-badge rank-${shop.rank <= 3 ? shop.rank : 'other'}`}>
                       #{shop.rank}
                     </span>
-                    {shop.logo_url ? (
-                      <img className="trending-shop-thumb" src={shop.logo_url} alt={shop.name} />
-                    ) : (
+                    <ShopImage business={shop} className="trending-shop-thumb">
                       <span className="trending-shop-avatar" aria-hidden="true">
                         {shop.name.slice(0, 1).toUpperCase()}
                       </span>
-                    )}
+                    </ShopImage>
                     <div className="trending-shop-meta">
                       <p className="eyebrow">
                         {shop.category}

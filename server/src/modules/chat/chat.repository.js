@@ -301,13 +301,14 @@ export async function insertMessage({ conversationId, senderId, body }) {
   }
 }
 
-export async function countUnreadMessages(userId) {
+export async function getChatSummary(userId) {
   const result = await query(
-    `SELECT COUNT(*)::int AS count
+    `SELECT COUNT(*)::int AS count,
+            EXISTS(SELECT 1 FROM conversation_members WHERE user_id=$1) AS "hasConversations"
      FROM messages m
      JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = $1
      WHERE m.sender_id <> $1 AND m.read_at IS NULL`,
     [userId],
   );
-  return result.rows[0]?.count || 0;
+  return result.rows[0];
 }

@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../api/http.js';
 import ProductPhotoPicker, { productFormData } from './ProductPhotoPicker.jsx';
 import ProductPhotoGallery, { InspectItemPhotos, ItemThumbnail } from './ProductPhotoGallery.jsx';
+import ListingFields from '../../listed-categories/ListingFields.jsx';
+import { isHaircutShop } from '../../listed-categories/catalog.js';
 
 const emptyItem = { name: '', description: '', price: '', stockQuantity: '0', category: '' };
 
-export default function OwnerProductManager({ businessId }) {
+export default function OwnerProductManager({ businessId, businessCategory }) {
   const [panel, setPanel] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [products, setProducts] = useState([]);
@@ -127,8 +129,7 @@ export default function OwnerProductManager({ businessId }) {
             <label>Item name<input required minLength="2" maxLength="160" value={newItem.name} onChange={(event) => setNewItem({ ...newItem, name: event.target.value })} /></label>
             <label>Description<textarea maxLength="2000" value={newItem.description} onChange={(event) => setNewItem({ ...newItem, description: event.target.value })} /></label>
             <label>Price (BDT)<input required type="number" min="0" step="0.01" value={newItem.price} onChange={(event) => setNewItem({ ...newItem, price: event.target.value })} /></label>
-            <label>Quantity<input required type="number" min="0" step="1" value={newItem.stockQuantity} onChange={(event) => setNewItem({ ...newItem, stockQuantity: event.target.value })} /></label>
-            <label>Category<input maxLength="100" value={newItem.category} onChange={(event) => setNewItem({ ...newItem, category: event.target.value })} /></label>
+            <ListingFields businessCategory={businessCategory} item={newItem} onChange={setNewItem} />
             <ProductPhotoPicker photos={newPhotos} thumbnailChoice={newThumbnail} onThumbnail={setNewThumbnail} onChange={setNewPhotos} />
             <div className="owner-item-form-actions">
               <button className="button button-small" disabled={saving}>{saving ? 'Saving…' : 'Save item'}</button>
@@ -148,8 +149,7 @@ export default function OwnerProductManager({ businessId }) {
                   <label>Item name<input required minLength="2" maxLength="160" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
                   <label>Description<textarea maxLength="2000" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
                   <label>Price (BDT)<input required type="number" min="0" step="0.01" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} /></label>
-                  <label>Quantity<input required type="number" min="0" step="1" value={form.stockQuantity} onChange={(event) => setForm({ ...form, stockQuantity: event.target.value })} /></label>
-                  <label>Category<input maxLength="100" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} /></label>
+                  <ListingFields businessCategory={businessCategory} item={form} onChange={setForm} />
                   <ProductPhotoGallery businessId={businessId} product={product} removedIds={removedIds}
                     thumbnailChoice={editThumbnail} onThumbnail={setEditThumbnail}
                     onRemove={id => {
@@ -170,7 +170,8 @@ export default function OwnerProductManager({ businessId }) {
                   </div>
                   <ItemThumbnail businessId={businessId} product={product} />
                   <div>
-                    <p>৳{Number(product.price).toFixed(2)} · Stock: {product.stock_quantity}</p>
+                    <p>৳{Number(product.price).toFixed(2)} · {isHaircutShop(businessCategory) && product.stock_quantity === 0
+                      ? `Listed category · ${product.category || 'Haircut'}` : `Stock: ${product.stock_quantity}`}</p>
                     {product.description && <p>{product.description}</p>}
                   </div>
                   <InspectItemPhotos businessId={businessId} product={product} />

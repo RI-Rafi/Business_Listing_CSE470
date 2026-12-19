@@ -1,16 +1,18 @@
 import BusinessLocationPicker from '../components/BusinessLocationPicker.jsx';
-import { useEffect, useMemo, useState } from 'react';
-import { apiRequest } from '../../../api/http.js';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { apiRequest, shopImageUrl } from '../../../api/http.js';
 import { trackBusinessImpressions, trackShopClick } from '../../../api/analytics.js';
-import { Link } from 'react-router-dom';
-import OwnerDealsPage from '../../deals/pages/OwnerDealsPage.jsx';
-import OwnerProductManager from '../components/OwnerProductManager.jsx';
+import { Link, useNavigate } from 'react-router-dom';
+import VerificationStatus, { useVerificationUpdates } from '../../verification/VerificationStatus.jsx';
 import BusinessThumbnail, { businessPayload } from '../components/BusinessThumbnail.jsx';
-import ServicePeople from '../../services/components/ServicePeople.jsx';
 import ListingPhoto from '../../bookmarks/components/ListingPhoto.jsx';
 import SubscribeButton from '../../subscriptions/SubscribeButton.jsx';
 import useSubscriberCounts from '../../subscriptions/useSubscriberCounts.js';
 import ShopNotificationForm from '../../notifications/components/ShopNotificationForm.jsx';
+
+const OwnerProductManager = lazy(() => import('../components/OwnerProductManager.jsx'));
+const OwnerDealsPage = lazy(() => import('../../deals/pages/OwnerDealsPage.jsx'));
+const ServicePeople = lazy(() => import('../../services/components/ServicePeople.jsx'));
 
 const categoryOptions = ['Haircut', 'Groceries', 'Stationery', 'Hardware Store', 'Hotel', 'Drycleaning', 'Restaurant', 'Pharmacy', 'Electronics', 'Clothing', 'Bakery', 'Beauty Salon'];
 const DIRECTORY_PAGE_SIZE = 20;
@@ -79,6 +81,9 @@ function EditBusinessCategory({ value, savedCategory, onChange }) {
 }
 
 export default function ListingsPage({ directory = false, user }) {
+  const navigate = useNavigate();
+  const verificationRevision = useVerificationUpdates();
+  const [creating, setCreating] = useState(false);
   const [business, setBusiness] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -93,11 +98,12 @@ export default function ListingsPage({ directory = false, user }) {
   const [editing, setEditing] = useState(false);
   const [photoMode, setPhotoMode] = useState('url');
   const [searchText, setSearchText] = useState('');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState({ term: '' });
+  const currentLoad = useRef(null);
   const [creatingBusiness, setCreatingBusiness] = useState(false);
   const [profileEditing, setProfileEditing] = useState(false);
   const [profile, setProfile] = useState({ fullName: user?.fullName || '', phone: user?.phone || '', avatarUrl: user?.avatarUrl || '' });
-  const businessesToShow = directory ? allBusinesses : myBusinesses;
+  const visibleBusinesses = directory ? allBusinesses : myBusinesses;
   const [activeTab, setActiveTab] = useState('listings');
   const counts = useSubscriberCounts(!directory || allBusinesses.some(item => item.owner_id === user.id), user.id);
 
@@ -111,64 +117,50 @@ export default function ListingsPage({ directory = false, user }) {
     return () => window.clearTimeout(timeoutId);
   }, [notice]);
 
-  const visibleBusinesses = useMemo(
-    () =>
-      businessesToShow.filter(
-        (item) =>
-          !directory ||
-          !search ||
-          [item.name, item.category, item.city, item.area].some((value) =>
-            value?.toLowerCase().includes(search.toLowerCase()),
-          ),
-      ),
-    [businessesToShow, directory, search],
-  );
-
   useEffect(() => {
-    const load = directory
-      ? apiRequest(`/businesses?limit=${DIRECTORY_PAGE_SIZE}&offset=0`).then(({ data }) => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    currentLoad.current = controller;
+    setLoading(true);
+    setDirectoryLoadingMore(false);
+    setError('');
+    const params = new URLSearchParams({ limit: String(DIRECTORY_PAGE_SIZE), offset: '0' });
+    if (search.term) params.set('search', search.term);
+    apiRequest(directory ? '/businesses?' + params : '/businesses/mine', { signal })
+      .then(({ data }) => {
+        if (signal.aborted) return;
+        if (directory) {
           setAllBusinesses(data);
           setDirectoryOffset(data.length);
           setDirectoryHasMore(data.length === DIRECTORY_PAGE_SIZE);
-        })
-      : apiRequest('/businesses/mine').then(({ data: mine }) => {
-          setMyBusinesses(mine);
-          setAllBusinesses(mine);
-          if (mine.length) setBusiness(mine[0]);
-        });
-    load
-      .catch((requestError) => setError(requestError.message))
-      .finally(() => setLoading(false));
-  }, [directory]);
+        } else {
+          setMyBusinesses(data);
+          setBusiness(current => data.find(item => item.id === current?.id) || data[0] || null);
+        }
+      })
+      .catch(err => { if (!signal.aborted) setError(err.message); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [directory, verificationRevision, search]);
 
   async function loadMoreBusinesses() {
+    const { signal } = currentLoad.current;
     setDirectoryLoadingMore(true);
     try {
       const params = new URLSearchParams({ limit: String(DIRECTORY_PAGE_SIZE), offset: String(directoryOffset) });
-      if (search) params.set('search', search);
-      const { data } = await apiRequest(`/businesses?${params}`);
-      setAllBusinesses((current) => [...current, ...data]);
-      setDirectoryOffset((current) => current + data.length);
+      if (search.term) params.set('search', search.term);
+      const { data } = await apiRequest('/businesses?' + params, { signal });
+      if (signal.aborted) return;
+      setAllBusinesses(current => [...current, ...data]);
+      setDirectoryOffset(current => current + data.length);
       setDirectoryHasMore(data.length === DIRECTORY_PAGE_SIZE);
-    } catch (requestError) { setError(requestError.message); }
-    finally { setDirectoryLoadingMore(false); }
+    } catch (err) { if (!signal.aborted) setError(err.message); }
+    finally { if (!signal.aborted) setDirectoryLoadingMore(false); }
   }
 
-  async function submitDirectorySearch(event) {
+  function submitDirectorySearch(event) {
     event.preventDefault();
-    const nextSearch = searchText.trim();
-    setSearch(nextSearch);
-    setLoading(true);
-    setError('');
-    try {
-      const params = new URLSearchParams({ limit: String(DIRECTORY_PAGE_SIZE), offset: '0' });
-      if (nextSearch) params.set('search', nextSearch);
-      const { data } = await apiRequest(`/businesses?${params}`);
-      setAllBusinesses(data);
-      setDirectoryOffset(data.length);
-      setDirectoryHasMore(data.length === DIRECTORY_PAGE_SIZE);
-    } catch (requestError) { setError(requestError.message); }
-    finally { setLoading(false); }
+    setSearch({ term: searchText.trim() });
   }
 
   useEffect(() => {
@@ -190,20 +182,21 @@ export default function ListingsPage({ directory = false, user }) {
 
   async function createBusiness(event) {
     event.preventDefault();
-    if (!hasBusinessLocation(event.currentTarget)) return;
+    if (creating || !hasBusinessLocation(event.currentTarget)) return;
+    setCreating(true);
     setError('');
     try {
       rememberCategory(businessForm.category);
       const { business: created } = await apiRequest('/businesses', { method: 'POST', body: JSON.stringify(await businessPayload(businessForm)) });
-      if (businessForm.servicePersonRequired && businessForm.servicePersonEmail) {
-        await apiRequest(`/businesses/${created.id}/service-people`, { method: 'POST', body: JSON.stringify({ serviceName: businessForm.serviceName || (/salon|saloon|haircut/i.test(businessForm.category) ? 'Hair Dresser' : 'Service Person'), email: businessForm.servicePersonEmail, seatNumber: 1 }) });
-      }
-      setBusiness(created);
-      setAllBusinesses((current) => [created, ...current]);
-      setMyBusinesses((current) => [created, ...current]);
-      setCreatingBusiness(false);
-      setNotice('Your business page is ready. Add your first item below.');
+      let invitationError = '';
+      try {
+        if (businessForm.servicePersonRequired && businessForm.servicePersonEmail) {
+          await apiRequest(`/businesses/${created.id}/service-people`, { method: 'POST', body: JSON.stringify({ serviceName: businessForm.serviceName || (/salon|saloon|haircut/i.test(businessForm.category) ? 'Hair Dresser' : 'Service Person'), email: businessForm.servicePersonEmail, seatNumber: 1 }) });
+        }
+      } catch (err) { invitationError = err.message; }
+      navigate(`/verification/${created.id}`, { state: { invitationError } });
     } catch (requestError) { setError(requestError.message); }
+    finally { setCreating(false); }
   }
 
   async function saveBusiness(event) {
@@ -216,9 +209,24 @@ export default function ListingsPage({ directory = false, user }) {
       rememberCategory(updated.category);
     } catch (requestError) { setError(requestError.message); }
   }
-  async function removeBusiness(id) {
-    if (!window.confirm('Remove this business and its shop listings?')) return;
-    try { await apiRequest(`/businesses/${id}`, { method: 'DELETE' }); setAllBusinesses((current) => current.filter((item) => item.id !== id)); setMyBusinesses((current) => current.filter((item) => item.id !== id)); if (business?.id === id) setBusiness(null); setNotice('Business listing removed.'); }
+  async function removeBusiness({ id, name }) {
+    const message = directory
+      ? `Remove “${name}” from Businesses? Its virtual shop will be unavailable. Orders and bookings will be kept.`
+      : `Permanently delete “${name}” and its shop listings?`;
+    if (!window.confirm(message)) return;
+    setError('');
+    try {
+      if (directory) {
+        await apiRequest(`/admin/businesses/${id}/suspend`, { method: 'PATCH' });
+        setDirectoryOffset(current => Math.max(0, current - 1));
+      } else {
+        await apiRequest(`/businesses/${id}`, { method: 'DELETE' });
+      }
+      setAllBusinesses(current => current.filter(item => item.id !== id));
+      setMyBusinesses(current => current.filter(item => item.id !== id));
+      if (business?.id === id) setBusiness(null);
+      setNotice('Business listing removed.');
+    }
     catch (requestError) { setError(requestError.message); }
   }
   async function setPhoto(file) {
@@ -248,13 +256,22 @@ export default function ListingsPage({ directory = false, user }) {
   function startEditBusiness(item) {
     setPinMissing(false);
     setBusiness(item);
-    setBusinessForm({ name: item.name, category: item.category, city: item.city, address: item.address, location: item.latitude != null && item.longitude != null ? { lat: Number(item.latitude), lng: Number(item.longitude) } : undefined, description: item.description, photo: item.logo_url || '', websiteUrl: item.website_url || '' });
+    // Omit unchanged uploads from JSON. Sending the display URL back would
+    // replace the owner's original photo with its generated preview.
+    const uploaded = item.logo_url?.startsWith(`/businesses/${item.id}/images/`) || item.logo_url?.startsWith('data:');
+    setBusinessForm({
+      name: item.name, category: item.category, city: item.city, address: item.address,
+      location: item.latitude != null && item.longitude != null
+        ? { lat: Number(item.latitude), lng: Number(item.longitude) } : undefined,
+      description: item.description, photo: uploaded ? undefined : item.logo_url || '',
+      websiteUrl: item.website_url || '',
+    });
     setEditing(true);
     setCreatingBusiness(false);
     window.setTimeout(() => document.getElementById('edit-business-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   }
 
-  if (loading && (!directory || allBusinesses.length === 0)) return <section className="page-section"><p>Loading your listings…</p></section>;
+  if (loading && !directory) return <section className="page-section"><p>Loading your listings…</p></section>;
 
   return (
     <section className="listings-page">
@@ -282,25 +299,34 @@ export default function ListingsPage({ directory = false, user }) {
           <div className="owner-profile-actions"><button className="button button-small" onClick={() => setProfileEditing((value) => !value)}>Edit profile</button><button className="button button-small" onClick={startCreateBusiness}>Create Business</button></div>
           {profileEditing && <form className="profile-edit-form" onSubmit={saveProfile}><label><span className="required-label">Full name</span><input required minLength="2" value={profile.fullName} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} /></label><label>Phone number<input type="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></label><label>Profile photo URL<input type="url" value={profile.avatarUrl} onChange={(e) => setProfile({ ...profile, avatarUrl: e.target.value })} /></label><button className="button button-small">Save profile</button></form>}
         </section>}
-        <section className="directory-list" id={!directory ? 'owner-businesses' : undefined}><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={submitDirectorySearch}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}<div className={directory ? "directory-grid" : "directory-grid owner-business-grid"}>
+        <section className="directory-list" id={!directory ? 'owner-businesses' : undefined}><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={submitDirectorySearch}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}
+          {directory && loading && <p role="status">Loading businesses…</p>}
+          {directory && !loading && !error && !visibleBusinesses.length && <p role="status">No matching businesses found.</p>}
+          <div className={directory ? "directory-grid" : "directory-grid owner-business-grid"}>
           {visibleBusinesses.map(item => {
             const owned = !directory || item.owner_id === user.id;
             return <article className="directory-card subscription-card" key={item.id}>
               <ListingPhoto business={item} showBookmark={!owned} />
+              <VerificationStatus shop={item} />
               <p className="eyebrow">{item.category}{item.area ? ` · ${item.area}` : ''} · {item.city}</p>
               <div className="business-card-title"><h3>{item.name}</h3>
-                {!directory && <button type="button" className="remove-action" onClick={() => removeBusiness(item.id)}>Remove</button>}
+                {(!directory || user.isMainAdmin) && <button type="button" className="remove-action" aria-label={`Remove ${item.name}`} onClick={() => removeBusiness(item)}>Remove</button>}
               </div>
-              <p>{item.description}</p>{directory ? <div className="directory-shop-actions">
+              <p>{item.description}</p>{item.status === 'suspended' ? (
+                <p className="form-error">An administrator removed this shop from the public directory.</p>
+              ) : directory ? <div className="directory-shop-actions">
                 <Link className="button button-small" to={`/businesses/${item.id}`} state={{ source: 'businesses_page' }} onClick={() => trackShopClick(item.id, 'businesses_page')}>View virtual shop</Link>
                 {!owned && <SubscribeButton business={item} onChange={value => updateSubscription(item.id, value)} />}
               </div> : <>
                 <div className="owner-shop-actions">
                   <Link className="category-tab" to={`/businesses/${item.id}`} state={{ source: 'owner_workspace' }} onClick={() => trackShopClick(item.id, 'owner_workspace')}>View virtual shop</Link>
-                  <button type="button" className="category-tab" onClick={() => startEditBusiness(item)}>Edit profile</button>
+                  {!item.is_verified && <Link className="category-tab" to={`/verification/${item.id}`}>{item.verification_pending ? 'View progress' : 'Verify Business'}</Link>}
+                  {!item.verification_pending && <button type="button" className="category-tab" onClick={() => startEditBusiness(item)}>Edit profile</button>}
                 </div>
-                <OwnerProductManager businessId={item.id} />
-                <ShopNotificationForm businessId={item.id} isOwner />
+                <Suspense fallback={<p role="status">Loading listing tools…</p>}>
+                  <OwnerProductManager businessId={item.id} businessCategory={item.category} />
+                </Suspense>
+                {item.status === 'active' && <ShopNotificationForm businessId={item.id} isOwner />}
               </>}
               {owned && <div className="subscriber-total"><strong>{counts[item.id] ?? '…'}</strong> Subscribers</div>}
             </article>;
@@ -329,18 +355,19 @@ export default function ListingsPage({ directory = false, user }) {
               ? <label>Photo URL<input value={businessForm.photo || ''} onChange={(e) => setBusinessForm({ ...businessForm, photo: e.target.value })} /></label>
               : <label>Photo file<input type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files[0])} /></label>}
             <label>Website URL (optional)<input type="url" placeholder="https://your-shop-website.com" value={businessForm.websiteUrl || ''} onChange={(e) => setBusinessForm({ ...businessForm, websiteUrl: e.target.value })} /></label>
-            <BusinessThumbnail file={businessForm.thumbnailFile} logo={businessForm.photo} saved={business.cover_image_url} onChange={thumbnailFile => setBusinessForm(current => ({ ...current, thumbnailFile }))} />
+            {businessForm.photo === undefined && <button type="button" className="remove-action" onClick={() => setBusinessForm(form => ({ ...form, photo: '' }))}>Remove saved photo</button>}
+            <BusinessThumbnail file={businessForm.thumbnailFile} logo={businessForm.photo ?? shopImageUrl(business.logo_url)} saved={shopImageUrl(business.cover_image_url)} onChange={thumbnailFile => setBusinessForm(current => ({ ...current, thumbnailFile }))} />
             <label className="field-wide">About<textarea rows={3} value={businessForm.description || ''} onChange={(e) => setBusinessForm({ ...businessForm, description: e.target.value })} /></label>
             <div className="business-form-actions field-wide">
               <button className="button button-small">Save changes</button>
               <button type="button" className="category-tab" onClick={() => setEditing(false)}>Cancel</button>
             </div>
           </form>
-          <ServicePeople businessId={business.id} category={business.category} isOwner canManage />
+          <Suspense fallback={<p role="status">Loading staff…</p>}><ServicePeople businessId={business.id} category={business.category} isOwner canManage /></Suspense>
         </>}
         {!directory && (!business || creatingBusiness) ? (
           <form id="create-business-section" className="listing-form business-form create-business-form" onSubmit={createBusiness}>
-            <div><p className="eyebrow">New storefront</p><h2>Create Business Page</h2></div>
+            <div><p className="eyebrow">New storefront</p><h2>Verify Business</h2></div>
             <label><span className="required-label">Business name</span><input required minLength="2" maxLength="160" value={businessForm.name} onChange={(event) => setBusinessForm({ ...businessForm, name: event.target.value })} /></label>
             <label><span className="required-label">Category</span><input required list="business-categories" placeholder="Choose or enter a category" maxLength="100" value={businessForm.category} onFocus={() => setPopularCategories(topCategories())} onBlur={() => rememberCategory(businessForm.category)} onChange={(event) => setBusinessForm({ ...businessForm, category: event.target.value })} /><datalist id="business-categories">{[...new Set([...categoryOptions, ...popularCategories])].map((category) => <option key={category} value={category} />)}</datalist>{popularCategories.map((category) => <button type="button" className="category-tab" key={category} onClick={() => setBusinessForm({ ...businessForm, category })}>{category}</button>)}</label>
             <div className="field-wide service-create-fields"><label><span>Service person required?</span><select value={businessForm.servicePersonRequired ? 'yes' : 'no'} onChange={(event) => { const required = event.target.value === 'yes'; setBusinessForm({ ...businessForm, servicePersonRequired: required, seatCount: required ? (businessForm.seatCount || 1) : 0, serviceName: /salon|saloon|haircut/i.test(businessForm.category) ? 'Hair Dresser' : businessForm.serviceName }); }}><option value="no">No</option><option value="yes">Yes</option></select></label>{businessForm.servicePersonRequired && <><label><span className="required-label">Service name / call-name</span><input required placeholder="e.g. Hair Dresser" value={businessForm.serviceName} onChange={(event) => setBusinessForm({ ...businessForm, serviceName: event.target.value })} /></label><label><span className="required-label">Shop seats</span><input required type="number" min="1" max="100" value={businessForm.seatCount || 1} onChange={(event) => setBusinessForm({ ...businessForm, seatCount: Number(event.target.value) })} /></label><label>Service person's account email (optional)<input type="email" value={businessForm.servicePersonEmail || ''} onChange={(event) => setBusinessForm({ ...businessForm, servicePersonEmail: event.target.value })} /></label></>}</div>
@@ -352,11 +379,11 @@ export default function ListingsPage({ directory = false, user }) {
             {photoMode === 'url' ? <label>Photo URL<input type="url" value={businessForm.photo || ''} onChange={(event) => setBusinessForm({ ...businessForm, photo: event.target.value })} /></label> : <label>Photo file<input type="file" accept="image/*" onChange={(event) => setPhoto(event.target.files[0])} /></label>}
             <BusinessThumbnail file={businessForm.thumbnailFile} logo={businessForm.photo} onChange={thumbnailFile => setBusinessForm(current => ({ ...current, thumbnailFile }))} />
             <label className="field-wide">About your business<textarea rows="3" maxLength="2000" value={businessForm.description} onChange={(event) => setBusinessForm({ ...businessForm, description: event.target.value })} /></label>
-            <div className="business-form-actions field-wide"><button className="button button-small">Create business page</button></div>
+            <div className="business-form-actions field-wide"><button disabled={creating} className="button button-small">{creating ? 'Saving shop…' : 'Verify Business'}</button></div>
           </form>
         ) : null}
       </div>
-      {!directory && activeTab === 'deals' && <OwnerDealsPage />}
+      {!directory && activeTab === 'deals' && <Suspense fallback={<p role="status">Loading deals…</p>}><OwnerDealsPage /></Suspense>}
     </section>
   );
 }

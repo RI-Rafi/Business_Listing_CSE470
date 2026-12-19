@@ -39,7 +39,7 @@ export default function ShopChatWidget() {
   } = chat;
 
   if (!isOpen) {
-    if (!user || (conversations.length === 0 && unreadCount === 0)) {
+    if (!user || (!chat.hasConversations && conversations.length === 0 && unreadCount === 0)) {
       return null;
     }
     return (
@@ -47,7 +47,7 @@ export default function ShopChatWidget() {
         type="button"
         className="chat-dock-tab"
         onClick={openInbox}
-        aria-label="Open item chats"
+        aria-label={unreadCount ? `Open item chats, ${unreadCount} unread` : 'Open item chats'}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5Z" />

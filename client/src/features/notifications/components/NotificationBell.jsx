@@ -3,7 +3,7 @@ import { io } from 'socket.io-client';
 import { API_URL, apiRequest } from '../../../api/http.js';
 import NotificationPanel from './NotificationPanel.jsx';
 
-export default function NotificationBell({ user }) {
+export default function NotificationBell({ user, onFeatureChange }) {
   const [count, setCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -19,9 +19,20 @@ export default function NotificationBell({ user }) {
     socket.current = connection;
     connection.on('connect', refresh);
     connection.on('inbox-changed', refresh);
+    connection.on('verification-changed', () => window.dispatchEvent(new Event('verification-changed')));
+    connection.io.on('reconnect', () => window.dispatchEvent(new Event('verification-changed')));
+    if (onFeatureChange) {
+      connection.on('connect', onFeatureChange);
+      connection.on('feature-requests-changed', onFeatureChange);
+      window.addEventListener('focus', onFeatureChange);
+    }
     connection.connect();
-    return () => { connection.disconnect(); socket.current = null; };
-  }, [user.id, refresh]);
+    return () => {
+      if (onFeatureChange) window.removeEventListener('focus', onFeatureChange);
+      connection.disconnect();
+      socket.current = null;
+    };
+  }, [user.id, refresh, onFeatureChange]);
 
   useEffect(() => {
     const controller = new AbortController();

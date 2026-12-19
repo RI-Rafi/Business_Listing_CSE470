@@ -1,3 +1,4 @@
+import { shopImagesSql } from '../businesses/business-images.js';
 import { query } from '../../config/database.js';
 
 const WINDOW_INTERVALS = {
@@ -47,9 +48,9 @@ export async function recordAnalyticsEvents(events, { userId = null } = {}) {
 export async function fetchTrendingCandidates({ window = '30d', category = '', area = '', search = '' }) {
   const interval = WINDOW_INTERVALS[window] ?? WINDOW_INTERVALS['30d'];
 
-  const [candidatesResult, categoriesResult, areasResult] = await Promise.all([
-    query(
-      `WITH cutoff AS (
+  // Fetch global filter options alongside the matching rows, even for an empty search.
+  const { rows: [result] } = await query(
+    `WITH cutoff AS (
          SELECT CASE WHEN $1::text IS NULL THEN NULL::timestamptz ELSE NOW() - $1::interval END AS since_at
        ),
        event_stats AS (
@@ -127,9 +128,9 @@ export async function fetchTrendingCandidates({ window = '30d', category = '', a
          FROM products p
          WHERE p.is_active = TRUE
          GROUP BY p.business_id
-       )
+       ), candidates AS (
        SELECT b.id, b.name, b.slug, b.description, b.category, b.city, b.area, b.address,
-              b.logo_url, b.cover_image_url, b.website_url, b.is_verified, b.created_at,
+              ${shopImagesSql}, b.website_url, b.is_verified, b.created_at,
               COALESCE(ps.product_count, 0) AS product_count,
               ps.min_price,
               ps.max_price,
@@ -162,23 +163,16 @@ export async function fetchTrendingCandidates({ window = '30d', category = '', a
          AND ($4 = '' OR b.name ILIKE '%' || $4 || '%'
                        OR b.category ILIKE '%' || $4 || '%'
                        OR b.city ILIKE '%' || $4 || '%'
-                       OR COALESCE(b.area, '') ILIKE '%' || $4 || '%')`,
-      [interval, category, area, search],
-    ),
-    query(`SELECT DISTINCT category FROM businesses WHERE status = 'active' ORDER BY category`),
-    query(
-      `SELECT DISTINCT COALESCE(NULLIF(area, ''), city) AS area
-       FROM businesses
-       WHERE status = 'active' AND COALESCE(NULLIF(area, ''), city) IS NOT NULL
-       ORDER BY area`,
-    ),
-  ]);
-
-  return {
-    rows: candidatesResult.rows,
-    filters: {
-      categories: categoriesResult.rows.map((row) => row.category),
-      areas: areasResult.rows.map((row) => row.area),
-    },
-  };
+                       OR COALESCE(b.area, '') ILIKE '%' || $4 || '%')
+       )
+       SELECT COALESCE((SELECT json_agg(c) FROM candidates c), '[]'::json) AS businesses,
+              ARRAY(SELECT DISTINCT category FROM businesses WHERE status='active' ORDER BY category) AS categories,
+              ARRAY(SELECT DISTINCT COALESCE(NULLIF(area,''), city) AS location
+                    FROM businesses WHERE status='active' AND COALESCE(NULLIF(area,''), city) IS NOT NULL
+                    ORDER BY location) AS areas`,
+    [interval, category, area, search],
+  );
+  // json_agg bypasses pg's usual timestamp conversion.
+  const rows = result.businesses.map(shop => ({ ...shop, created_at: new Date(shop.created_at) }));
+  return { rows, filters: { categories: result.categories, areas: result.areas } };
 }

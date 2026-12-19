@@ -1,3 +1,4 @@
+import { logoSql } from '../businesses/business-images.js';
 import { query } from '../../config/database.js';
 import { sanitizeRichText, withNotificationTransaction } from '../notifications/notification.service.js';
 
@@ -28,7 +29,7 @@ function validateDeal(body) {
 export async function listDeals(request, response, next) {
   try {
     const result = await query(
-      `SELECT d.*, b.name AS business_name, b.city, b.logo_url, p.name AS product_name
+      `SELECT d.*, b.name AS business_name, b.city, ${logoSql}, p.name AS product_name
        FROM deals d
        JOIN businesses b ON b.id = d.business_id
        LEFT JOIN products p ON p.id = d.product_id

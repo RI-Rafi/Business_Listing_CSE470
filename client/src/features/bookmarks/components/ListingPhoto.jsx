@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import ShopImage from '../../../components/ShopImage.jsx';
 import { apiRequest } from '../../../api/http.js';
 
 export default function ListingPhoto({ business, showBookmark = false, detail = false }) {
@@ -8,7 +9,6 @@ export default function ListingPhoto({ business, showBookmark = false, detail = 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const location = useLocation();
-  const photo = detail ? business.logo_url || business.cover_image_url : business.cover_image_url || business.logo_url;
   const label = saved ? 'Remove bookmark' : 'Bookmark shop';
   const icon = <svg viewBox="0 0 20 24" aria-hidden="true"><path d="M3 2h14v19l-7-4.5L3 21z"
     fill={saved ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>;
@@ -25,7 +25,7 @@ export default function ListingPhoto({ business, showBookmark = false, detail = 
   }
 
   return <div className="listing-photo">
-    {photo && <img loading={detail ? 'eager' : 'lazy'} decoding="async" src={photo} alt={business.name} />}
+    <ShopImage business={business} detail={detail} preferCover={!detail} />
     {showBookmark && (localStorage.getItem('local-listing-token')
       ? <button type="button" className="photo-bookmark" aria-label={label} aria-pressed={saved}
           title={count == null ? label : `${label} (${count} saved)`} disabled={busy} onClick={toggle}>{icon}</button>

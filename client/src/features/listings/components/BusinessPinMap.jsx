@@ -58,7 +58,8 @@ export default function BusinessPinMap({ initial, onConfirm }) {
         setDevicePoint(point);
         setLocationUnavailable(false);
         if (!marker) {
-          map.setView(point, 16);
+          // The picker can unmount immediately when the owner confirms the pin.
+          map.setView(point, 16, { animate: false });
           place(point);
         }
       }, locationFailed, { timeout: 10000, maximumAge: 60000, enableHighAccuracy: true });
@@ -77,7 +78,7 @@ export default function BusinessPinMap({ initial, onConfirm }) {
     <>
       <div ref={container} className="business-pin-map" aria-label="Business location map" />
       {devicePoint && <button type="button" className="category-tab device-location-control"
-        onClick={() => mapRef.current?.setView(devicePoint, 16)}>Show my location</button>}
+        onClick={() => mapRef.current?.setView(devicePoint, 16, { animate: false })}>Show my location</button>}
       {locationUnavailable && <small>Your device location is unavailable.</small>}
       <small role="status">{hint}</small>
       <button type="button" className="button button-small" disabled={!draft} onClick={() => onConfirm(draft)}>Use this location</button>

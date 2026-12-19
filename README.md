@@ -27,6 +27,40 @@ Create an owner account at `/register`, then sign in to open `/listings`. The li
 
 The supplied Neon connection is stored only in the ignored `server/.env`. For another machine, copy `server/.env.example` to `server/.env`, then set `DATABASE_URL` and a strong `JWT_SECRET`.
 
+## Business photo previews
+
+Run `npm run db:migrate` when updating an existing installation. Migration 014 adds a WebP preview column. The migration command fills missing previews for existing uploads and keeps the original photos. New uploads get a preview when saved. Published shops use versioned image URLs with a one-day browser cache. Private previews travel with the authorized shop response.
+
+## Business verification
+
+Run `npm.cmd run db:migrate` before starting the API. Migration 013 clears legacy verification badges once and preserves published and suspended shops. New shops start as private drafts. The owner can return to **Profile → Verify Business** to finish a draft or correct a rejected submission.
+
+### Connect the Gmail sender
+
+The API uses one authorized Gmail mailbox for outgoing codes. Business owners enter their own Gmail address on the site. They never enter a Google password or grant mailbox access to Local Listing.
+
+1. Enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) for your Google Cloud project. Configure OAuth consent for the sender account and add it as a test user if the app is in testing.
+2. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), create a **Desktop app** OAuth client. Download its JSON file outside the repository.
+3. Run the following command from the project root in PowerShell. Replace the example path with the downloaded file.
+
+   ```powershell
+   node server/scripts/authorize-gmail.js "C:\path\to\client_secret.json"
+   ```
+
+4. Open the link printed in the terminal. Sign in as the sending mailbox and grant [Gmail send access](https://developers.google.com/workspace/gmail/api/auth/scopes). The helper listens on the local loopback address for five minutes. It saves `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` and `GMAIL_REFRESH_TOKEN` in the ignored `server/.env` file. Keep those credentials private. Restart the API after authorization.
+5. Use **Profile → Create Business → Verify Business**. Enter a Gmail address, request a code and confirm it. If Gmail authorization expires, repeat the helper and restart the API. The server never returns codes to the browser.
+
+The code expires in ten minutes, allows five attempts and can be resent after one minute. Email confirmation is valid for one hour to submit the application. Use localhost or HTTPS for the camera and live location. Provide a trade license photo, one to three shop photos and current device coordinates. Photos must be JPEG, PNG or WebP up to 8 MB each. The application retains the most recent submission per shop in PostgreSQL, including its photos and coordinates. A resubmission replaces the previous evidence. These fields are available only to the main admin through the review API. Device coordinates are provided by the browser and need manual review.
+
+The main admin opens **Verification** to review the queue. Approval publishes the shop. Rejection keeps it private and sends the required explanation to the owner's notifications. On public shop pages the admin can also verify a legacy shop, inspect its latest submission or revoke its badge. Revocation leaves the shop listed. Suspension is a separate moderation action.
+
+Run the integration test from the project root with a migrated database. It uses temporary tables, rolls back its changes and simulates both Google endpoints without sending email.
+
+```powershell
+$env:VERIFICATION_TEST_DB = '1'
+npm.cmd test
+```
+
 ## Storing item photos
 
 From the repository root, run `npm ci` and then `npm run db:migrate` with

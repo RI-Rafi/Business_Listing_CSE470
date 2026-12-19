@@ -16,6 +16,11 @@ import ProductPhotoGallery, { InspectItemButton, ItemThumbnail } from '../compon
 import ItemHoverMenu from '../components/ItemHoverMenu.jsx';
 import ShopNotificationForm from '../../notifications/components/ShopNotificationForm.jsx';
 import ShareBusinessButton from '../components/ShareBusinessButton.jsx';
+import RequestFeature from '../../feature-requests/RequestFeature.jsx';
+import AdminVerification from '../../verification/AdminVerification.jsx';
+import VerificationStatus, { useVerificationUpdates } from '../../verification/VerificationStatus.jsx';
+import ListedCategories from '../../listed-categories/ListedCategories.jsx';
+import { splitCatalog } from '../../listed-categories/catalog.js';
 
 const RECOMMENDED_STORAGE_KEY = 'local-listing-recommended-shops';
 
@@ -29,6 +34,11 @@ function loadRecommendedIds() {
 
 export default function BusinessDetailPage({ user }) {
   const { businessId } = useParams();
+  return <VirtualShop key={businessId} businessId={businessId} user={user} />;
+}
+
+function VirtualShop({ businessId, user }) {
+  const verificationRevision = useVerificationUpdates();
   const location = useLocation();
   const [business, setBusiness] = useState(null);
   const [products, setProducts] = useState([]);
@@ -41,23 +51,27 @@ export default function BusinessDetailPage({ user }) {
   const [requestError, setRequestError] = useState('');
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     setNotice('');
     setError('');
     setRecommended(loadRecommendedIds().has(businessId));
 
-    apiRequest(`/businesses/${businessId}`)
+    apiRequest(`/businesses/${businessId}`, { signal })
       .then(({ business: value }) => {
+        if (signal.aborted) return;
         setBusiness(value);
 
         const visitSource = location.state?.source || 'direct';
         trackShopVisit(value.id, visitSource);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => { if (!signal.aborted) setError(e.message); });
 
-    apiRequest(`/businesses/${businessId}/products`)
-      .then(({ data }) => setProducts(data))
-      .catch(() => {});
-  }, [businessId, location.state]);
+    apiRequest(`/businesses/${businessId}/products`, { signal })
+      .then(({ data }) => { if (!signal.aborted) setProducts(data); })
+      .catch(e => { if (!signal.aborted) setRequestError(e.message); });
+    return () => controller.abort();
+  }, [businessId, location.state, verificationRevision]);
 
   useEffect(() => {
     if (!business?.id) return;
@@ -141,24 +155,32 @@ export default function BusinessDetailPage({ user }) {
     business.category?.trim().toLowerCase(),
   );
   const hasWebsite = isSafeHttpUrl(business.website_url);
+  const { listed, inventory } = splitCatalog(business.category, products);
 
   return (
     <section className="shop-detail">
-      <ListingPhoto key={business.id} business={business} showBookmark={!isOwner} detail />
+      <ListingPhoto key={business.id} business={business} showBookmark={!isOwner && business.status === 'active'} detail />
       <p className="eyebrow">
         {business.category}
         {business.area ? ` · ${business.area}` : ''}
         {business.city ? ` · ${business.city}` : ''}
-        {business.is_verified ? ' · Verified' : ''}
       </p>
       <h1>{business.name}</h1>
+      <div className="verification-actions">
+        <VerificationStatus shop={business} />
+        {business.status === 'pending' && <small>Private preview</small>}
+        {isOwner && !business.is_verified && <Link className="text-link" to={`/verification/${business.id}`}>
+          {business.verification_pending ? 'View progress' : 'Verify Business'}
+        </Link>}
+      </div>
+      {user?.isMainAdmin && <AdminVerification business={business} onDecision={update => setBusiness(current => ({ ...current, ...update }))} />}
       <p className="shop-description">
         {business.description || 'More about this business will be added soon.'}
       </p>
       <ServicePeople businessId={business.id} category={business.category} isOwner={isOwner} />
       <div className="business-address"><span>{business.address}</span><BusinessMapLink business={business} /></div>
 
-      <div className="shop-engagement-bar" aria-label="Shop interactions">
+      {business.status !== 'pending' && <div className="shop-engagement-bar" aria-label="Shop interactions">
         <button
           type="button"
           className={`shop-action-pill${recommended ? ' is-active' : ''}`}
@@ -208,7 +230,7 @@ export default function BusinessDetailPage({ user }) {
             Email shop
           </a>
         )}
-      </div>
+      </div>}
 
       {notice && (
         <p className="form-success shop-notice" role="status">
@@ -219,7 +241,7 @@ export default function BusinessDetailPage({ user }) {
         </p>
       )}
 
-      {localStorage.getItem('local-listing-token') && (
+      {business.status !== 'pending' && localStorage.getItem('local-listing-token') && (
         <ShopNotificationForm key={`${business.id}-${isOwner}`} businessId={business.id} isOwner={isOwner} />
       )}
       {supportsIndividualItems ? (
@@ -232,11 +254,12 @@ export default function BusinessDetailPage({ user }) {
         />
       ) : (
         <>
-          <h2>Listings</h2>
+          <ListedCategories key={business.id} business={business} items={listed} onShared={setNotice} hash={location.hash} />
+          {(!listed.length || inventory.length > 0) && <h2>Listings</h2>}
           {requestError && <p className="form-error" role="alert">{requestError}</p>}
           {products.length === 0 && <p>No listings yet.</p>}
           <div className="directory-grid">
-            {products.map((p) => {
+            {inventory.map((p) => {
               const isSelected = selectedProductId === p.id;
               return (
                 <article
@@ -257,7 +280,7 @@ export default function BusinessDetailPage({ user }) {
                   <p><strong>৳{Number(p.price)}</strong> · Stock: {p.stock_quantity}</p>
                   <InspectItemButton expanded={isSelected} onClick={() => inspectProduct(p)} />
                   {isSelected && <ProductPhotoGallery businessId={business.id} product={p} enableMagnifier />}
-                  {!isOwner && (
+                  {!isOwner && business.status !== 'pending' && (
                     <div className="product-request-controls">
                       <label>Quantity<input type="number" min="1" step="1" value={requestQuantities[p.id] || 1} onChange={(event) => setRequestQuantities((current) => ({ ...current, [p.id]: event.target.value }))} /></label>
                       <button type="button" className="button button-small" onClick={() => requestProduct(p)}>Request item</button>
@@ -270,6 +293,7 @@ export default function BusinessDetailPage({ user }) {
         </>
       )}
       <div className="shop-footer-links">
+        {isOwner && business.status !== 'pending' && <RequestFeature key={business.id} business={business} />}
         <Link className="text-link" to="/businesses">← Back to businesses</Link>
         <Link className="text-link" to="/trending">View trending virtual shops →</Link>
       </div>

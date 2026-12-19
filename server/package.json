@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch-path=src src/server.js",
     "start": "node src/server.js",
-    "db:migrate": "node scripts/migrate.js",
+    "db:migrate": "node scripts/migrate.js && node scripts/prepare-business-images.js",
     "db:seed": "node scripts/seed.js",
     "test": "node --test"
   },

@@ -1,4 +1,5 @@
-import { findBusinesses } from './business.repository.js';
+import { makeLogoPreview, shopImagesSql } from './business-images.js';
+import { findBusinesses, listedCategorySql, shopParams, visibleShopSql } from './business.repository.js';
 import { pool, query } from '../../config/database.js';
 import { saveProductWithPhotos } from './product-photos.js';
 import { randomUUID } from 'node:crypto';
@@ -34,16 +35,17 @@ export async function listBusinesses(request, response, next) {
 
 export async function getFilterOptions(request, response, next) {
   try {
-    const categories = await query(`SELECT DISTINCT category FROM businesses WHERE status='active' ORDER BY category`);
-    const areas = await query(`SELECT DISTINCT area FROM businesses WHERE status='active' AND area IS NOT NULL AND area <> '' ORDER BY area`);
-    response.json({ categories: categories.rows.map((r) => r.category), areas: areas.rows.map((r) => r.area) });
+    const { rows } = await query(`SELECT
+      ARRAY(SELECT DISTINCT category FROM businesses WHERE status='active' ORDER BY category) AS categories,
+      ARRAY(SELECT DISTINCT area FROM businesses WHERE status='active' AND area <> '' ORDER BY area) AS areas`);
+    response.json(rows[0]);
   } catch (error) { next(error); }
 }
 
 export async function listMyBusinesses(request, response, next) {
   try {
     const result = await query(
-      'SELECT id, name, description, category, city, address, latitude, longitude, logo_url, cover_image_url, website_url FROM businesses WHERE owner_id = $1 ORDER BY created_at DESC',
+      `SELECT id, name, description, category, city, address, latitude, longitude, ${shopImagesSql}, website_url, status, is_verified, verification_pending FROM businesses b WHERE owner_id = $1 ORDER BY created_at DESC`,
       [request.user.sub],
     );
     response.json({ data: result.rows });
@@ -54,11 +56,10 @@ export async function getBusiness(request, response, next) {
   try {
     const { businessId } = request.params;
     if (!UUID_RE.test(businessId)) return response.status(404).json({ message: 'Business not found.' });
-    const userId = request.user?.sub || null;
     const result = await query(
       `SELECT b.id, b.owner_id, u.full_name AS owner_name,
               b.name, b.description, b.category, b.city, b.area, b.address, b.latitude, b.longitude,
-              b.phone, b.email, b.website_url, b.logo_url, b.cover_image_url, b.is_verified,
+              b.phone, b.email, b.website_url, ${shopImagesSql}, b.is_verified, b.status, b.verification_pending,
               (SELECT COUNT(*)::int FROM bookmarks bk WHERE bk.business_id = b.id) AS bookmark_count,
               EXISTS(SELECT 1 FROM business_subscriptions WHERE business_id=b.id AND customer_id=$2) AS is_subscribed,
               CASE WHEN $2::uuid IS NULL THEN FALSE
@@ -66,8 +67,8 @@ export async function getBusiness(request, response, next) {
               END AS is_bookmarked
        FROM businesses b
        LEFT JOIN users u ON u.id = b.owner_id
-       WHERE b.id = $1 AND b.status = 'active'`,
-      [businessId, userId],
+       WHERE b.id = $1 AND ${visibleShopSql}`,
+      shopParams(request),
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Business not found.' });
     response.json({ business: result.rows[0] });
@@ -105,10 +106,10 @@ export async function createBusiness(request, response, next) {
     const slug = `${slugBase}-${randomUUID().slice(0, 8)}`;
     const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
-      `INSERT INTO businesses (owner_id, name, slug, category, description, city, address, logo_url, website_url, area, latitude, longitude, status, service_person_required, service_seat_count, cover_image_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', $13, $14, $15)
-       RETURNING id, name, description, category, city, address, latitude, longitude, logo_url, cover_image_url, website_url`,
-      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), address.trim(), photo || null, normalizedWebsite.url, geo?.area ?? null, request.body.location.lat, request.body.location.lng, serviceRequired, seatCount, request.body.thumbnail ?? null],
+      `INSERT INTO businesses AS b (owner_id, name, slug, category, description, city, address, logo_url, website_url, area, latitude, longitude, status, service_person_required, service_seat_count, cover_image_url, logo_preview)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending', $13, $14, $15, $16)
+       RETURNING id, name, description, category, city, address, latitude, longitude, ${shopImagesSql}, website_url, status, is_verified, verification_pending`,
+      [request.user.sub, name.trim(), slug, category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), address.trim(), photo || null, normalizedWebsite.url, geo?.area ?? null, request.body.location.lat, request.body.location.lng, serviceRequired, seatCount, request.body.thumbnail ?? null, await makeLogoPreview(photo)],
     );
     response.status(201).json({ business: result.rows[0] });
   } catch (error) { next(error); }
@@ -128,10 +129,13 @@ export async function updateBusiness(request, response, next) {
     }
     const geo = String(city).toLowerCase() === 'dhaka' ? await geocodeDhaka(address) : null;
     const result = await query(
-      `UPDATE businesses SET name=$1, category=$2, description=$3, city=$4, address=$5, logo_url=$6, website_url=$7,
+      `UPDATE businesses AS b SET name=$1, category=$2, description=$3, city=$4, address=$5, website_url=$7,
+              logo_url=CASE WHEN $15 THEN $6 ELSE logo_url END,
+              logo_preview=CASE WHEN $15 THEN $16 ELSE logo_preview END,
               area=COALESCE($8, area), latitude=$9, longitude=$10, cover_image_url=CASE WHEN $13 THEN $14 ELSE cover_image_url END, updated_at=NOW()
-       WHERE id=$11 AND owner_id=$12 RETURNING id, name, description, category, city, address, latitude, longitude, logo_url, cover_image_url, website_url`,
-      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), address.trim(), photo || null, normalizedWebsite.url, geo?.area ?? null, request.body.location.lat, request.body.location.lng, request.params.businessId, request.user.sub, Object.hasOwn(request.body, 'thumbnail'), request.body.thumbnail ?? null],
+       WHERE id=$11 AND owner_id=$12 AND NOT verification_pending
+       RETURNING id, name, description, category, city, address, latitude, longitude, ${shopImagesSql}, website_url, status, is_verified, verification_pending`,
+      [name.trim(), category.trim(), String(description).slice(0, 2000), String(city).slice(0, 100), address.trim(), photo || null, normalizedWebsite.url, geo?.area ?? null, request.body.location.lat, request.body.location.lng, request.params.businessId, request.user.sub, Object.hasOwn(request.body, 'thumbnail'), request.body.thumbnail ?? null, Object.hasOwn(request.body, 'photo'), await makeLogoPreview(photo)],
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Business not found.' });
     response.json({ business: result.rows[0] });
@@ -186,10 +190,12 @@ async function ownedBusiness(businessId, userId) {
 export async function listMyProducts(request, response, next) {
   try {
     const result = await query(
-      `SELECT id, name, description, price, stock_quantity, category, created_at,
-              (SELECT COUNT(*)::int FROM product_photos WHERE product_id = products.id) AS photo_count, product_thumbnail(id) AS thumbnail
-       FROM products WHERE business_id = $1 AND is_active = TRUE ORDER BY created_at DESC`,
-      [request.params.businessId],
+      `SELECT p.id, p.name, p.description, p.price, p.stock_quantity, p.category, p.created_at,
+              (SELECT COUNT(*)::int FROM product_photos WHERE product_id=p.id) AS photo_count,
+              product_thumbnail(p.id) AS thumbnail, b.status='pending' AS private_preview
+       FROM products p JOIN businesses b ON b.id=p.business_id
+       WHERE b.id=$1 AND p.is_active AND ${visibleShopSql} ORDER BY p.created_at DESC`,
+      shopParams(request),
     );
     response.json({ data: result.rows });
   } catch (error) { next(error); }
@@ -254,7 +260,10 @@ async function ownsBusiness(businessId, userId) {
 }
 export async function listMarketItems(req, res, next) {
   try {
-    const r = await query("SELECT p.id,p.name,p.description,p.price,p.stock_quantity,p.category,p.quantity_unit,p.currency,product_thumbnail(p.id) AS thumbnail FROM products p JOIN businesses b ON b.id=p.business_id WHERE b.id=$1 AND LOWER(b.category) IN ('market','grocery','groceries') AND p.is_active=TRUE ORDER BY p.name", [req.params.businessId]);
+    const r = await query(`SELECT p.id,p.name,p.description,p.price,p.stock_quantity,p.category,p.quantity_unit,p.currency,
+      product_thumbnail(p.id) AS thumbnail,b.status='pending' AS private_preview
+      FROM products p JOIN businesses b ON b.id=p.business_id WHERE b.id=$1 AND ${visibleShopSql}
+      AND LOWER(b.category) IN ('market','grocery','groceries') AND p.is_active=TRUE ORDER BY p.name`, shopParams(req));
     res.json({ data: r.rows });
   } catch (e) { next(e); }
 }
@@ -303,7 +312,8 @@ export async function placeItemRequest(client, writer, { customerId, businessId,
      FROM products p
      JOIN businesses b ON b.id = p.business_id
      JOIN users u ON u.id = $1
-     WHERE p.id = $2 AND b.id = $3 AND p.is_active = TRUE ${marketFilter}
+     WHERE p.id = $2 AND b.id = $3 AND b.status = 'active' AND p.is_active = TRUE
+       AND NOT ${listedCategorySql} ${marketFilter}
      FOR UPDATE OF p`,
     [customerId, itemId, businessId],
   );

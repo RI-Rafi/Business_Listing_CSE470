@@ -16,7 +16,7 @@ VALUES (
   'Dhaka',
   'Dhanmondi, Dhaka',
   'active',
-  TRUE
+  FALSE
 )
 ON CONFLICT (slug) DO NOTHING;
 

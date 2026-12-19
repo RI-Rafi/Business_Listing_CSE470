@@ -1,10 +1,11 @@
+import { shopImagesSql } from '../businesses/business-images.js';
 import { query } from '../../config/database.js';
 import { recordAnalyticsEvents } from '../analytics/analytics.repository.js';
 
 export async function listBookmarkIds(request, response, next) {
   try {
     const result = await query(
-      'SELECT business_id FROM bookmarks WHERE customer_id = $1 ORDER BY created_at DESC',
+      "SELECT bm.business_id FROM bookmarks bm JOIN businesses b ON b.id=bm.business_id WHERE bm.customer_id = $1 AND b.status='active' ORDER BY bm.created_at DESC",
       [request.user.sub],
     );
     response.json({ ids: result.rows.map((row) => row.business_id) });
@@ -14,10 +15,10 @@ export async function listBookmarkIds(request, response, next) {
 export async function listBookmarks(request, response, next) {
   try {
     const result = await query(
-      `SELECT b.id, b.name, b.category, b.city, b.address, b.logo_url, bm.created_at
+      `SELECT b.id, b.name, b.category, b.city, b.address, ${shopImagesSql}, bm.created_at
        FROM bookmarks bm
        JOIN businesses b ON b.id = bm.business_id
-       WHERE bm.customer_id = $1
+       WHERE bm.customer_id = $1 AND b.status = 'active'
        ORDER BY bm.created_at DESC`,
       [request.user.sub],
     );

@@ -1,49 +1,62 @@
 import { pool, query } from '../../config/database.js';
 import { registerNotificationResponseHandler, withNotificationTransaction } from '../notifications/notification.service.js';
+import { expirePendingBookings } from './booking-expiry.js';
 
 async function isOwner(businessId, userId) {
   const result = await query('SELECT id FROM businesses WHERE id=$1 AND owner_id=$2', [businessId, userId]);
   return result.rowCount > 0;
 }
 
-async function expirePendingBookings(filter, params, db = pool) {
-  const expired = await db.query(
-    `UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL,
-     booking_expires_at=NULL, booking_accepted_at=NULL WHERE status='booked' AND booking_expires_at<=NOW() AND ${filter} RETURNING id`, params);
-  if (expired.rowCount) {
-    await db.query(`UPDATE notifications SET is_deleted=TRUE, deleted_at=NOW(), read_at=COALESCE(read_at,NOW())
-      WHERE type='service_booking' AND data->>'servicePersonId'=ANY($1::text[])`, [expired.rows.map((row) => row.id)]);
-  }
-}
-
-async function refreshAvailability(db, filter, params) {
-  await expirePendingBookings(filter, params, db);
+async function refreshAvailability(db, filter, params, changed) {
+  await expirePendingBookings(db, filter, params, changed);
   await db.query(`UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL
     WHERE ${filter} AND status IN ('busy','break') AND status_until<=NOW()`, params);
 }
 
+// Polling is read-only until a deadline has actually passed. If it has,
+// perform the normal guarded transition and read back the winning state.
+const dueSql = `((sp.status='booked' AND sp.booking_accepted_at IS NULL
+    AND (sp.booking_expires_at IS NULL OR sp.booking_expires_at <= statement_timestamp()))
+  OR (sp.status IN ('busy','break') AND sp.status_until <= statement_timestamp())) AS due`;
+
+async function readAvailability(sql, params, filter) {
+  let result = await query(sql, params);
+  if (result.rows.some(row => row.due)) {
+    await refreshAvailability(pool, filter, [params[0]]);
+    result = await query(sql, params);
+  }
+  return result.rows;
+}
+
 export async function listMyServicePeople(req, res, next) {
   try {
-    await expirePendingBookings('user_id=$1', [req.user.sub]);
-    const result = await query(`SELECT sp.id,sp.service_name,sp.seat_number,sp.status,sp.status_until,sp.booking_expires_at,sp.booking_accepted_at,sp.accepted_at,b.id AS business_id,b.name AS business_name,b.category,b.city FROM business_service_people sp JOIN businesses b ON b.id=sp.business_id WHERE sp.user_id=$1 ORDER BY sp.created_at DESC`, [req.user.sub]);
-    res.json({ data: result.rows });
+    const rows = await readAvailability(
+      `SELECT ${dueSql}, sp.id,sp.service_name,sp.seat_number,sp.status,sp.status_until,
+              sp.booking_expires_at,sp.booking_accepted_at,sp.accepted_at,b.id AS business_id,
+              b.name AS business_name,b.category,b.city
+       FROM business_service_people sp JOIN businesses b ON b.id=sp.business_id
+       WHERE sp.user_id=$1 ORDER BY sp.created_at DESC`, [req.user.sub], 'user_id=$1');
+    res.json({ data: rows.map(({ due, ...person }) => person), serverTime: Date.now() });
   } catch (error) { next(error); }
 }
 
 export async function getServicePeople(req, res, next) {
   try {
-    await refreshAvailability(pool, 'business_id=$1', [req.params.businessId]);
-    const result = await query(
-      `SELECT sp.id, sp.service_name, sp.seat_number, sp.status, sp.status_until, sp.booking_expires_at, sp.booking_accepted_at, sp.service_duration_minutes,
+    const rows = await readAvailability(
+      `SELECT ${dueSql}, b.service_person_required AS required, b.service_seat_count AS "seatCount",
+              sp.id, sp.service_name, sp.seat_number, sp.status, sp.status_until, sp.booking_expires_at, sp.booking_accepted_at, sp.service_duration_minutes,
               CASE WHEN b.owner_id=$2::uuid THEN sp.hourly_wage ELSE NULL END AS hourly_wage,
               u.full_name AS name, (sp.user_id=$2::uuid) AS is_self,
               (sp.status='booked' AND sp.customer_id=$2::uuid) AS booked_by_me,
               CASE WHEN b.owner_id=$2::uuid THEN u.email ELSE NULL END AS email
-       FROM business_service_people sp JOIN businesses b ON b.id=sp.business_id JOIN users u ON u.id=sp.user_id
-       WHERE sp.business_id=$1 AND (sp.accepted_at IS NOT NULL OR b.owner_id=$2::uuid OR sp.user_id=$2::uuid) ORDER BY sp.seat_number NULLS LAST, sp.created_at`,
-      [req.params.businessId, req.user?.sub || null]);
-    const config = await query('SELECT service_person_required AS required, service_seat_count AS "seatCount" FROM businesses WHERE id=$1', [req.params.businessId]);
-    res.json({ data: result.rows, settings: config.rows[0] || { required: false, seatCount: 0 } });
+       FROM businesses b LEFT JOIN business_service_people sp ON b.id=sp.business_id
+         AND (sp.accepted_at IS NOT NULL OR b.owner_id=$2::uuid OR sp.user_id=$2::uuid)
+       LEFT JOIN users u ON u.id=sp.user_id
+       WHERE b.id=$1 ORDER BY sp.seat_number NULLS LAST, sp.created_at`,
+      [req.params.businessId, req.user?.sub || null], 'business_id=$1');
+    const { required = false, seatCount = 0 } = rows[0] || {};
+    const data = rows.filter(row => row.id).map(({ required, seatCount, due, ...person }) => person);
+    res.json({ data, serverTime: Date.now(), settings: { required, seatCount } });
   } catch (error) { next(error); }
 }
 
@@ -153,14 +166,16 @@ export async function updateServicePersonWage(req, res, next) {
 }
 
 export async function reserveServicePerson(client, writer, customerId, personId, businessId = null) {
-  if (businessId) await refreshAvailability(client, 'id=$1 AND business_id=$2', [personId, businessId]);
+  await refreshAvailability(client, 'id=$1 AND ($2::uuid IS NULL OR business_id=$2)', [personId, businessId], writer.changed);
   const { rows } = await client.query(
-    `UPDATE business_service_people SET status='booked', customer_id=$1, status_until=NULL, booking_expires_at=NOW()+INTERVAL '2 minutes', booking_accepted_at=NULL
-     WHERE id=$2 AND accepted_at IS NOT NULL AND status='available' AND user_id<>$1 AND ($3::uuid IS NULL OR business_id=$3) RETURNING id,user_id,service_name,business_id`, [customerId, personId, businessId]);
+    `UPDATE business_service_people SET status='booked', customer_id=$1, status_until=NULL, booking_expires_at=clock_timestamp()+INTERVAL '2 minutes', booking_accepted_at=NULL
+     WHERE id=$2 AND accepted_at IS NOT NULL AND status='available' AND user_id<>$1 AND ($3::uuid IS NULL OR business_id=$3)
+       AND EXISTS (SELECT 1 FROM businesses b WHERE b.id=business_service_people.business_id AND b.status='active')
+     RETURNING id,user_id,service_name,business_id`, [customerId, personId, businessId]);
   if (!rows.length) throw Object.assign(new Error('This service person is no longer available.'), { status: 409 });
   await writer.createNotification({
     userId: rows[0].user_id, type: 'service_booking', title: 'Customer booked your service',
-    message: `A customer booked your ${rows[0].service_name} service. Mark them present when they arrive.`,
+    message: `A customer booked your ${rows[0].service_name} service. Accept within two minutes or the booking will be cancelled.`,
     data: { servicePersonId: rows[0].id, businessId: rows[0].business_id, actions: ['open_service'] },
   });
 }
@@ -175,10 +190,12 @@ export async function bookServicePerson(req, res, next) {
 
 export async function acceptServiceBooking(req, res, next) {
   try {
-    const result = await query(`UPDATE business_service_people SET booking_accepted_at=NOW(), booking_expires_at=NULL WHERE id=$1 AND user_id=$2 AND status='booked' AND booking_expires_at>NOW() RETURNING id`, [req.params.id, req.user.sub]);
+    const result = await query(`UPDATE business_service_people SET booking_accepted_at=clock_timestamp(), booking_expires_at=NULL
+      WHERE id=$1 AND user_id=$2 AND status='booked' AND booking_accepted_at IS NULL
+        AND booking_expires_at>clock_timestamp() RETURNING id`, [req.params.id, req.user.sub]);
     if (!result.rowCount) {
-      await expirePendingBookings('id=$1 AND user_id=$2', [req.params.id, req.user.sub]);
-      return res.status(410).json({ message: 'This booking expired or is no longer waiting. The seat is available again.' });
+      await expirePendingBookings(pool, 'id=$1 AND user_id=$2', [req.params.id, req.user.sub]);
+      return res.status(410).json({ message: 'This booking expired or is no longer waiting.' });
     }
     res.json({ accepted: true });
   } catch (error) { next(error); }

@@ -4,6 +4,7 @@ import { pool, query } from '../../config/database.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { withNotificationTransaction } from '../notifications/notification.service.js';
+import { listedCategorySql } from '../businesses/business.repository.js';
 
 const router = Router();
 const params = z.object({ businessId: z.string().uuid() });
@@ -24,7 +25,9 @@ const settings = z.object({
 
 async function offerings(db, businessId, userId) {
   const { rows } = await db.query(
-    `SELECT 'product' AS kind, id, name, quantity_unit AS unit FROM products WHERE business_id=$1 AND is_active
+    `SELECT 'product' AS kind, p.id, p.name, p.quantity_unit AS unit
+     FROM products p JOIN businesses b ON b.id=p.business_id
+     WHERE p.business_id=$1 AND p.is_active AND NOT ${listedCategorySql}
      UNION ALL
      SELECT 'service', sp.id, sp.service_name || ' · ' || u.full_name, NULL
      FROM business_service_people sp JOIN users u ON u.id=sp.user_id

@@ -1,5 +1,5 @@
 import {
-  countUnreadMessages,
+  getChatSummary,
   fetchConversationForMember,
   fetchMessagesAndMarkRead,
   findOrCreateConversation,
@@ -13,7 +13,7 @@ export function createChatController({
   getConversation = fetchConversationForMember,
   getMessagesAndMark = fetchMessagesAndMarkRead,
   createMessage = insertMessage,
-  unreadCountForUser = countUnreadMessages,
+  summaryForUser = getChatSummary,
 } = {}) {
   return {
     async openConversation(request, response, next) {
@@ -80,8 +80,7 @@ export function createChatController({
 
     async getUnreadCount(request, response, next) {
       try {
-        const count = await unreadCountForUser(request.user.sub);
-        response.json({ count });
+        response.json(await summaryForUser(request.user.sub));
       } catch (error) {
         next(error);
       }

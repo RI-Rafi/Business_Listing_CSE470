@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import ShopImage from '../../../components/ShopImage.jsx';
 import { apiRequest } from '../../../api/http.js';
 
 export default function BookmarksPage() {
@@ -27,7 +28,7 @@ export default function BookmarksPage() {
       <div className="directory-grid">
         {bookmarks.map((item) => (
           <article className="directory-card" key={item.id}>
-            {item.logo_url && <img src={item.logo_url} alt="" />}
+            <ShopImage business={item} />
             <p className="eyebrow">{item.category} · {item.city}</p>
             <h3>{item.name}</h3>
             <div className="mal-actions">

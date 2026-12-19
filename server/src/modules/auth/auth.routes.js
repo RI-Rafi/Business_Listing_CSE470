@@ -6,6 +6,7 @@ import { query } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
+import { isMainAdmin, MAIN_ADMIN_EMAIL } from '../admin/main-admin.js';
 
 const router = Router();
 const credentialsSchema = z.object({
@@ -21,14 +22,24 @@ const registerSchema = z.object({
   }),
 });
 
+function publicUser(user) {
+  return {
+    id: user.id, fullName: user.full_name, email: user.email, role: user.role,
+    isMainAdmin: isMainAdmin(user), phone: user.phone || '', avatarUrl: user.avatar_url || '',
+  };
+}
+
 function issueSession(user) {
   const token = jwt.sign({ sub: user.id, role: user.role }, env.JWT_SECRET, { expiresIn: '7d' });
-  return { token, user: { id: user.id, fullName: user.full_name, email: user.email, role: user.role, phone: user.phone || '', avatarUrl: user.avatar_url || '' } };
+  return { token, user: publicUser(user) };
 }
 
 router.post('/register', validate(registerSchema), async (request, response, next) => {
   try {
     const { fullName, email, password, phone, avatarUrl } = request.validated.body;
+    if (email.toLowerCase() === MAIN_ADMIN_EMAIL) {
+      return response.status(409).json({ message: 'This email address is reserved.' });
+    }
     const passwordHash = await bcrypt.hash(password, 12);
     const result = await query(
       `INSERT INTO users (full_name, email, password_hash, role, phone, avatar_url)
@@ -67,7 +78,7 @@ router.get('/me', requireAuth, async (request, response, next) => {
       [request.user.sub],
     );
     if (!result.rowCount) return response.status(401).json({ message: 'Your account is no longer active.' });
-    response.json({ user: { id: result.rows[0].id, fullName: result.rows[0].full_name, email: result.rows[0].email, role: result.rows[0].role, phone: result.rows[0].phone, avatarUrl: result.rows[0].avatar_url } });
+    response.json({ user: publicUser(result.rows[0]) });
   } catch (error) {
     next(error);
   }
@@ -81,7 +92,7 @@ router.put('/me', requireAuth, async (request, response, next) => {
     const { fullName, phone, avatarUrl } = parsed.data;
     const result = await query('UPDATE users SET full_name=$1, phone=$2, avatar_url=$3, updated_at=NOW() WHERE id=$4 RETURNING id, full_name, email, role, phone, avatar_url', [fullName, phone, avatarUrl || null, request.user.sub]);
     const row = result.rows[0];
-    response.json({ user: { id: row.id, fullName: row.full_name, email: row.email, role: row.role, phone: row.phone, avatarUrl: row.avatar_url } });
+    response.json({ user: publicUser(row) });
   } catch (error) { next(error); }
 });
 

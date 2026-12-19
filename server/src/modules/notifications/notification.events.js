@@ -26,3 +26,11 @@ export function attachNotificationSocket(server) {
 export function inboxChanged(userId) {
   sockets?.to(`inbox:${userId}`).emit('inbox-changed');
 }
+
+export function featureRequestsChanged(userId) {
+  sockets?.to(`inbox:${userId}`).emit('feature-requests-changed');
+}
+
+export function verificationChanged(userId) {
+  sockets?.to(`inbox:${userId}`).emit('verification-changed');
+}

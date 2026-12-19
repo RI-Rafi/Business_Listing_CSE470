@@ -1,5 +1,5 @@
 INSERT INTO businesses (owner_id, name, slug, description, category, city, address, status, is_verified)
-SELECT u.id, sample.name, sample.slug, sample.description, sample.category, sample.city, sample.address, 'active', TRUE
+SELECT u.id, sample.name, sample.slug, sample.description, sample.category, sample.city, sample.address, 'active', FALSE
 FROM users u
 CROSS JOIN (VALUES
   ('Rafiq Hardware & Tools', 'rafiq-hardware-tools', 'Tools, paint, and building essentials for homes and local projects.', 'Hardware Store', 'Dhaka', 'Mirpur, Dhaka'),

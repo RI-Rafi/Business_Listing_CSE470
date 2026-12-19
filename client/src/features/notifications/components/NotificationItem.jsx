@@ -13,6 +13,12 @@ export default function NotificationItem({ notification, act, onClose }) {
         <small>{timeAgo(notification.created_at)}</small>
       </div>
       <div className="notification-actions">
+        {notification.type === 'business_verification' && notification.data?.businessId && (
+          <Link onClick={onClose} to={notification.data.action === 'verify'
+            ? `/businesses/${notification.data.businessId}` : `/verification/${notification.data.businessId}`}>
+            {notification.data.action === 'verify' ? 'View shop' : 'Verify business'}
+          </Link>
+        )}
         {!notification.response && ['item_request', 'feature_request', 'service_person_invitation'].includes(notification.type) &&
           <Link to={`/requests/${notification.id}`} onClick={onClose}>Review request</Link>}
         {notification.type === 'service_booking' && notification.data?.businessId && <Link className="button button-small" to={`/services?businessId=${notification.data.businessId}`}>Open service page</Link>}

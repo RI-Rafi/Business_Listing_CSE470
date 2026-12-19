@@ -1,6 +1,7 @@
 import multer from 'multer';
 import sharp from 'sharp';
 import { pool, query } from '../../config/database.js';
+import { shopParams, visibleShopSql } from './business.repository.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -73,8 +74,10 @@ export async function saveProductWithPhotos(sql, values, files = [], removePhoto
         const selected = await client.query('UPDATE product_photos SET is_thumbnail=TRUE WHERE product_id=$1 AND id=$2', [product.id, thumbnailId]);
         if (!selected.rowCount) throw Object.assign(new Error('This photo is no longer available for this item.'), { status: 409 });
       }
-      const cover = await client.query('SELECT product_thumbnail($1) AS thumbnail', [product.id]);
+      const cover = await client.query(`SELECT product_thumbnail(p.id) AS thumbnail,b.status='pending' AS private_preview
+        FROM products p JOIN businesses b ON b.id=p.business_id WHERE p.id=$1`, [product.id]);
       product.thumbnail = cover.rows[0].thumbnail;
+      product.private_preview = cover.rows[0].private_preview;
       product.photo_count = positions.rowCount + files.length;
     }
     await client.query('COMMIT');
@@ -87,29 +90,30 @@ export async function saveProductWithPhotos(sql, values, files = [], removePhoto
   }
 }
 
-const publicPhotos = `FROM product_photos ph
+const visiblePhotos = `FROM product_photos ph
   JOIN products p ON p.id = ph.product_id
   JOIN businesses b ON b.id = p.business_id
-  WHERE b.id = $1 AND p.id = $2 AND p.is_active AND b.status = 'active'`;
+  WHERE b.id = $1 AND p.id = $4 AND p.is_active AND ${visibleShopSql}`;
 
 export async function listProductPhotos(req, res) {
-  const result = await query('SELECT ph.id, ph.position ' + publicPhotos + ' ORDER BY ph.position', [req.params.businessId, req.params.productId]);
+  const result = await query("SELECT ph.id, ph.position, b.status='pending' AS private_preview " + visiblePhotos + ' ORDER BY ph.position', [...shopParams(req), req.params.productId]);
   res.json({ positions: result.rows.map(row => row.position), photos: result.rows });
 }
 
 export async function getProductPhoto(req, res) {
-  const { businessId, productId, position } = req.params;
+  const { productId, position } = req.params;
   if (!/^[123]$/.test(position)) return res.sendStatus(404);
   const result = await query(
-    'SELECT ph.content_type, ph.image_data ' + publicPhotos + ' AND ph.position=$3 AND ($4::text IS NULL OR ph.id::text=$4)',
-    [businessId, productId, position, req.query.id ?? null],
+    "SELECT ph.content_type, ph.image_data,b.status='pending' AS private_preview " + visiblePhotos + ' AND ph.position=$5 AND ($6::text IS NULL OR ph.id::text=$6)',
+    [...shopParams(req), productId, position, req.query.id ?? null],
   );
   if (!result.rowCount) return res.sendStatus(404);
   const photo = result.rows[0];
+  if (photo.private_preview) res.set('Cache-Control', 'private, no-store');
   res.set('Cross-Origin-Resource-Policy', 'cross-origin');
   if (req.query.size === 'thumbnail' && req.query.download !== '1') {
     const small = await sharp(photo.image_data).rotate().resize(480, 300, { fit: 'inside', withoutEnlargement: true }).webp().toBuffer();
-    if (req.query.id) res.set('Cache-Control', 'public, max-age=86400');
+    if (!photo.private_preview && req.query.id) res.set('Cache-Control', 'public, max-age=86400');
     return res.type('image/webp').send(small);
   }
   if (req.query.download === '1') {

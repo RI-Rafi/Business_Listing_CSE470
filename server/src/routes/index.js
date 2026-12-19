@@ -9,12 +9,18 @@ import notificationsRouter from '../modules/notifications/notifications.routes.j
 import subscriptionsRouter from '../modules/subscriptions/subscriptions.routes.js';
 import servicePeopleRouter from '../modules/service-people/service-people.routes.js';
 import chatRouter from '../modules/chat/chat.routes.js';
+import adminRouter from '../modules/admin/admin.routes.js';
+import verificationRouter from '../modules/verification/owner.routes.js';
+import verificationAdminRouter from '../modules/verification/admin.routes.js';
 
 const router = Router();
 
 router.use('/health', healthRouter);
 router.use('/businesses', businessRouter);
 router.use('/auth', authRouter);
+router.use('/verification', verificationRouter);
+router.use('/admin/verifications', verificationAdminRouter);
+router.use('/admin', adminRouter);
 router.use('/analytics', analyticsRouter);
 router.use('/bookmarks', bookmarksRouter);
 router.use('/deals', dealsRouter);

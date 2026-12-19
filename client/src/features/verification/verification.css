@@ -1,0 +1,50 @@
+.site-header nav > a.verification-tab { display: inline-flex; align-items: center; white-space: nowrap; }
+.verification-tab[aria-current] { color: var(--blue); text-decoration: underline; text-underline-offset: .35rem; }
+.verification-page { width: min(46rem, 92vw); margin: auto; padding: 2.5rem 0 7rem; overflow-wrap: anywhere; }
+.verification-page h1 { font-size: clamp(2rem, 4vw, 3.3rem); margin: .7rem 0 1.25rem; }
+.verification-page .eyebrow { margin-top: 2rem; }
+.verification-status {
+  display: inline-flex; gap: .4rem; align-items: center; font-size: .8rem; font-weight: 750;
+  line-height: 1.35; border-radius: 1rem; padding: .3rem .72rem; width: fit-content;
+}
+.verification-status::before { content: ''; width: .45rem; height: .45rem; background: currentColor; border-radius: 50%; }
+.verification-status.verified { background: #dcf8ed; color: #096342; }
+.verification-status.unverified { background: #ffe7ea; color: #a22239; }
+.verification-status.verifying { background: #ffed9c; color: #714905; }
+.verification-card, .verification-modal {
+  padding: clamp(1rem, 3vw, 1.65rem); border-radius: 1.15rem; border: 1px solid var(--line);
+  background: white; color: var(--ink); overflow-wrap: anywhere;
+}
+.verification-card { margin: 1rem 0; }
+.verification-card.correction { border-left: 4px solid #ac3047; white-space: pre-wrap; }
+.verification-card h2, .verification-modal h2 { font-size: 1.3rem; margin: 0 0 .75rem; }
+.verification-card p, .verification-page > p:not(.eyebrow) { line-height: 1.55; }
+.verification-form { min-width: 0; margin: 0; border: 0; padding: 0; }
+.verification-form label, .verification-modal label { display: grid; font-size: .94rem; font-weight: 650; gap: .5rem; }
+.verification-form input:not([hidden]), .verification-modal textarea {
+  border: 1px solid #a9bed9; padding: .85rem; background: #fafcff; color: inherit; font: inherit;
+  border-radius: .62rem; width: 100%; min-width: 0; font-weight: 400;
+}
+.verification-progress { display: grid; grid-template-columns: repeat(4,1fr); gap: .45rem; margin-top: 2rem; }
+.verification-progress span { color: #566b88; font-size: clamp(.72rem, 2.6vw, .9rem); border-top: 4px solid var(--line); padding-top: .5rem; }
+.verification-progress .reached { color: var(--blue); border-color: var(--blue); font-weight: 700; }
+.verification-actions, .verification-heading, .proof-navigation, .verification-request {
+  display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-block: .75rem;
+}
+.verification-heading, .proof-navigation, .verification-request { justify-content: space-between; }
+.verification-request { width: 100%; cursor: pointer; text-align: left; }
+.verification-request:hover { border-color: var(--blue); }
+.verification-request > span { display: grid; gap: .35rem; min-width: 0; }
+.verification-request strong { font-size: 1.12rem; }
+.verification-request b { color: var(--blue); }
+.verification-request small { color: #516784; }
+.verification-modal { width: min(40rem, 94vw); max-height: 92dvh; box-shadow: 0 22px 75px #182d4944; }
+.verification-modal::backdrop { background: #0c234b91; }
+.verification-modal video { width: 100%; max-height: 55dvh; }
+.verification-actions .approve-business { background: #106747; }
+.verification-card button:disabled, .verification-modal button:disabled, .verification-form button:disabled { opacity: .52; cursor: default; }
+.proof-preview { display: grid; gap: .5rem; }
+.proof-preview img { width: 7rem; height: 5.25rem; border-radius: .5rem; object-fit: contain; background: var(--paper); }
+.proof-content { max-height: 45dvh; overflow: auto; padding: 1rem; background: var(--paper); border-radius: .7rem; margin: 1rem 0; }
+.proof-content img.proof-image { width: 100%; height: auto; display: block; margin-bottom: .6rem; }
+.proof-navigation { display: grid; grid-template-columns: auto 1fr auto; text-align: center; }

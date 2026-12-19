@@ -2,7 +2,7 @@ UPDATE businesses SET area='Dhanmondi', latitude=23.7461, longitude=90.3742 WHER
 UPDATE businesses SET area='Mirpur',    latitude=23.8069, longitude=90.3687 WHERE slug='rafiq-hardware-tools';
 
 INSERT INTO businesses (owner_id, name, slug, description, category, city, area, address, latitude, longitude, status, is_verified)
-SELECT u.id, v.name, v.slug, v.description, v.category, 'Dhaka', v.area, v.address, v.lat, v.lng, 'active', TRUE
+SELECT u.id, v.name, v.slug, v.description, v.category, 'Dhaka', v.area, v.address, v.lat, v.lng, 'active', FALSE
 FROM users u
 CROSS JOIN (VALUES
   ('Gulshan Fresh Mart', 'gulshan-fresh-mart', 'Groceries and daily needs.', 'Groceries', 'Gulshan', 'Gulshan 1, Dhaka', 23.7925, 90.4078),

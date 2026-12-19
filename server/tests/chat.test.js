@@ -93,7 +93,7 @@ test('chat controller opens item conversations, enforces membership, and sends m
         body,
       },
     }),
-    unreadCountForUser: async () => 3,
+    summaryForUser: async () => ({ count: 3, hasConversations: true }),
   });
 
   const makeRes = () => {
@@ -149,7 +149,7 @@ test('chat controller opens item conversations, enforces membership, and sends m
 
   const unreadRes = makeRes();
   await controller.getUnreadCount({ user: { sub: 'user-1' } }, unreadRes, (e) => { throw e; });
-  assert.equal(unreadRes.body.count, 3);
+  assert.deepEqual(unreadRes.body, { count: 3, hasConversations: true });
 });
 
 test('Express chat endpoints require auth and validate message input', async () => {

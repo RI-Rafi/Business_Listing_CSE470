@@ -3,10 +3,34 @@ import { API_URL, apiRequest } from '../../../api/http.js';
 import SavedProductPhotos from './SavedProductPhotos.jsx';
 import './product-photos.css';
 
+async function previewUrl(url, signal) {
+  const token = localStorage.getItem('local-listing-token');
+  const response = await fetch(url, { signal, cache: 'no-store', headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error('Unable to load this private photo.');
+  const blob = await response.blob();
+  signal.throwIfAborted();
+  return URL.createObjectURL(blob);
+}
+
+function PrivateThumbnail({ url, name }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    let preview;
+    previewUrl(url, controller.signal).then(value => { preview = value; setSrc(value); }).catch(() => setSrc(null));
+    return () => {
+      controller.abort();
+      if (preview) URL.revokeObjectURL(preview);
+    };
+  }, [url]);
+  return src && <img className="item-thumbnail" src={src} alt={name} />;
+}
+
 export function ItemThumbnail({ businessId, product }) {
   const photo = product.thumbnail;
   if (!photo) return null;
   const url = `${API_URL}/businesses/${businessId}/products/${product.id}/photos/${photo.position}?id=${photo.id}&size=thumbnail`;
+  if (product.private_preview) return <PrivateThumbnail url={url} name={product.name} />;
   return <img className="item-thumbnail" src={url} alt={product.name} loading="lazy" />;
 }
 
@@ -36,11 +60,20 @@ export default function ProductPhotoGallery({ businessId, product, removedIds = 
   const [zoom, setZoom] = useState(null);
   const dialog = useRef(null);
   useEffect(() => {
-    let active = true;
-    apiRequest(path)
-      .then(data => { if (active) setPhotos(data.photos); })
-      .catch(err => { if (active) setError(err.message); });
-    return () => { active = false; };
+    const controller = new AbortController();
+    const previews = [];
+    const { signal } = controller;
+    apiRequest(path, { signal })
+      .then(async ({ photos }) => {
+        for (const photo of photos) {
+          if (!photo.private_preview) continue;
+          photo.preview = await previewUrl(`${API_URL}${path}/${photo.position}?id=${photo.id}`, signal);
+          previews.push(photo.preview);
+        }
+        if (!signal.aborted) setPhotos(photos);
+      })
+      .catch(err => { if (!signal.aborted) setError(err.message); });
+    return () => { controller.abort(); previews.forEach(url => URL.revokeObjectURL(url)); };
   }, [path]);
 
   if (error) return <p className="form-error" role="alert">{error}</p>;
@@ -48,7 +81,7 @@ export default function ProductPhotoGallery({ businessId, product, removedIds = 
   if (!savedPhotos.length) return onRemove ? null : <p>No photos for this item yet.</p>;
   const photos = savedPhotos.filter(photo => !removedIds.includes(photo.id));
   const index = Math.max(0, photos.findIndex(photo => photo.id === selectedId));
-  const urlFor = photo => `${API_URL}${path}/${photo.position}?id=${photo.id}`;
+  const urlFor = photo => photo.preview || `${API_URL}${path}/${photo.position}?id=${photo.id}`;
   const src = photos.length ? urlFor(photos[index]) : '';
   const alt = `${product.name}, photo ${index + 1} of ${photos.length}`;
 
@@ -79,7 +112,7 @@ export default function ProductPhotoGallery({ businessId, product, removedIds = 
       {photos.length > 1 && <button type="button" className="category-tab" aria-label="Previous photo" onClick={() => navigate(-1)}>←</button>}
       <span aria-live="polite">{index + 1} / {photos.length}</span>
       {photos.length > 1 && <button type="button" className="category-tab" aria-label="Next photo" onClick={() => navigate(1)}>→</button>}
-      <a className="text-link" href={src + '&download=1'} download>Download photo</a>
+      <a className="text-link" href={photos[index]?.preview || src + '&download=1'} download>Download photo</a>
     </div>
   );
   return (

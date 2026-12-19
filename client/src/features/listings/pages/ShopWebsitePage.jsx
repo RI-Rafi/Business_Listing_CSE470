@@ -2,10 +2,14 @@ import BusinessMapLink from '../../map-search/BusinessMapLink.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 
+import ShopImage from '../../../components/ShopImage.jsx';
 import { apiRequest } from '../../../api/http.js';
 import { InspectItemPhotos, ItemThumbnail } from '../components/ProductPhotoGallery.jsx';
 import { isSafeHttpUrl, trackShopInteraction, trackWebsiteView } from '../../../api/analytics.js';
 import ItemHoverMenu from '../components/ItemHoverMenu.jsx';
+import ListedCategories from '../../listed-categories/ListedCategories.jsx';
+import VerificationStatus from '../../verification/VerificationStatus.jsx';
+import { splitCatalog } from '../../listed-categories/catalog.js';
 
 export default function ShopWebsitePage() {
   const { businessId } = useParams();
@@ -53,6 +57,7 @@ export default function ShopWebsitePage() {
   }
 
   const hasExternalWebsite = isSafeHttpUrl(business.website_url);
+  const { listed, inventory } = splitCatalog(business.category, products);
 
   return (
     <section className="shop-website-page">
@@ -63,21 +68,19 @@ export default function ShopWebsitePage() {
         </div>
 
         <div className="shop-website-hero">
-          {business.logo_url ? (
-            <img className="shop-website-logo" src={business.logo_url} alt={business.name} />
-          ) : (
+          <ShopImage business={business} className="shop-website-logo">
             <span className="shop-website-avatar" aria-hidden="true">
               {business.name.slice(0, 1).toUpperCase()}
             </span>
-          )}
+          </ShopImage>
           <div>
             <p className="eyebrow">
               Official Storefront · {business.category}
               {business.area ? ` · ${business.area}` : ''}
               {business.city ? ` · ${business.city}` : ''}
-              {business.is_verified ? ' · Verified Business' : ''}
             </p>
             <h1>{business.name}</h1>
+            <VerificationStatus shop={business} />
             <p className="shop-website-copy">
               {business.description || 'Welcome to our local storefront website on Local Listing.'}
             </p>
@@ -144,7 +147,8 @@ export default function ShopWebsitePage() {
         </div>
 
         <section className="shop-website-catalog">
-          <h2>Featured products &amp; services</h2>
+          <ListedCategories key={business.id} business={business} items={listed} onShared={setNotice} hash={hash} />
+          {(!listed.length || inventory.length > 0) && <h2>Featured products &amp; services</h2>}
           {notice && <p className="form-success shop-notice" role="status">{notice}</p>}
 
           {catalogLoaded && hash.startsWith('#item-') && !products.some((item) => hash === `#item-${item.id}`) && (
@@ -154,7 +158,7 @@ export default function ShopWebsitePage() {
             <p className="trending-shop-desc">No items published in this storefront catalog yet.</p>
           ) : (
             <div className="directory-grid">
-              {products.map((product) => (
+              {inventory.map((product) => (
                 <article
                   className="directory-card"
                   key={product.id}
