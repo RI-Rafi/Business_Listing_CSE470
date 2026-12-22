@@ -1,6 +1,7 @@
 import { shopImagesSql } from '../businesses/business-images.js';
 import { query } from '../../config/database.js';
 import { recordAnalyticsEvents } from '../analytics/analytics.repository.js';
+import { logUserActivitySafe } from '../analytics/history.service.js';
 
 export async function listBookmarkIds(request, response, next) {
   try {
@@ -57,6 +58,14 @@ export async function removeBookmark(request, response, next) {
       [request.user.sub, request.params.businessId],
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Bookmark not found.' });
+    await logUserActivitySafe({
+      businessId: request.params.businessId,
+      userId: request.user.sub,
+      activityType: 'bookmark_removed',
+      entityType: 'business',
+      entityId: request.params.businessId,
+      summary: 'Removed bookmark from shop',
+    });
     response.json({ deleted: true });
   } catch (error) { next(error); }
 }

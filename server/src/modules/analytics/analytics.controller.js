@@ -1,4 +1,5 @@
 import { fetchTrendingCandidates, recordAnalyticsEvents } from './analytics.repository.js';
+import { fetchOwnedProductHistory, fetchOwnerDashboard } from './owner-dashboard.repository.js';
 import { rankTrendingBusinesses } from './trending.scoring.js';
 
 const FACTOR_DESCRIPTIONS = {
@@ -13,6 +14,8 @@ const FACTOR_DESCRIPTIONS = {
 export function createAnalyticsController({
   recordEvents = recordAnalyticsEvents,
   fetchCandidates = fetchTrendingCandidates,
+  getDashboard = fetchOwnerDashboard,
+  getProductHistoryRows = fetchOwnedProductHistory,
 } = {}) {
   return {
     async trackEvents(request, response, next) {
@@ -45,9 +48,42 @@ export function createAnalyticsController({
         next(error);
       }
     },
+
+    async getOwnerDashboard(request, response, next) {
+      try {
+        const { window, businessId, lowStockThreshold } = request.validated.query;
+        const result = await getDashboard({
+          ownerId: request.user.sub,
+          window,
+          businessId: businessId || null,
+          lowStockThreshold,
+        });
+        if (result?.notFound) {
+          return response.status(404).json({ message: 'Business not found.' });
+        }
+        response.json(result);
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    async getProductHistory(request, response, next) {
+      try {
+        const { productId } = request.validated.params;
+        const result = await getProductHistoryRows(request.user.sub, productId);
+        if (!result) {
+          return response.status(404).json({ message: 'Product not found.' });
+        }
+        response.json(result);
+      } catch (error) {
+        next(error);
+      }
+    },
   };
 }
 
 const defaultController = createAnalyticsController();
 export const trackEvents = defaultController.trackEvents;
 export const getTrending = defaultController.getTrending;
+export const getOwnerDashboard = defaultController.getOwnerDashboard;
+export const getProductHistory = defaultController.getProductHistory;

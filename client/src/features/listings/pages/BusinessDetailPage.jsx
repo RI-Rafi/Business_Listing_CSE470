@@ -21,6 +21,7 @@ import AdminVerification from '../../verification/AdminVerification.jsx';
 import VerificationStatus, { useVerificationUpdates } from '../../verification/VerificationStatus.jsx';
 import ListedCategories from '../../listed-categories/ListedCategories.jsx';
 import { splitCatalog } from '../../listed-categories/catalog.js';
+import RemindMeModal from '../../reminders/components/RemindMeModal.jsx';
 
 const RECOMMENDED_STORAGE_KEY = 'local-listing-recommended-shops';
 
@@ -49,6 +50,7 @@ function VirtualShop({ businessId, user }) {
   const [selectedProductId, setSelectedProductId] = useState(null);
   const [requestQuantities, setRequestQuantities] = useState({});
   const [requestError, setRequestError] = useState('');
+  const [remindOpen, setRemindOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -197,6 +199,13 @@ function VirtualShop({ businessId, user }) {
           onCopy={() => trackShopInteraction(business.id, 'share')}
           onEmail={() => trackShopInteraction(business.id, 'share', { channel: 'email' })}
         />
+        <button
+          type="button"
+          className="shop-action-pill"
+          onClick={() => setRemindOpen(true)}
+        >
+          Remind me
+        </button>
         {hasWebsite ? (
           <a
             className="button button-small"
@@ -297,6 +306,14 @@ function VirtualShop({ businessId, user }) {
         <Link className="text-link" to="/businesses">← Back to businesses</Link>
         <Link className="text-link" to="/trending">View trending virtual shops →</Link>
       </div>
+      <RemindMeModal
+        open={remindOpen}
+        onClose={() => setRemindOpen(false)}
+        businessId={business.id}
+        businessName={business.name}
+        defaultKind={business.category?.trim().toLowerCase() === 'haircut' ? 'service' : 'good'}
+        onCreated={(reminder) => setNotice(`Recurring reminder "${reminder.title}" saved.`)}
+      />
     </section>
   );
 }

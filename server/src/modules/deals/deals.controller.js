@@ -1,6 +1,7 @@
 import { logoSql } from '../businesses/business-images.js';
 import { query } from '../../config/database.js';
 import { sanitizeRichText, withNotificationTransaction } from '../notifications/notification.service.js';
+import { recordUserActivity } from '../analytics/history.service.js';
 
 function validateDeal(body) {
   const kind = body.kind ?? 'deal';
@@ -99,6 +100,16 @@ export async function createDeal(request, response, next) {
       );
       const saved = result.rows[0];
       const businessName = business.rows[0].name;
+      await recordUserActivity(client, {
+        businessId,
+        userId: request.user.sub,
+        productId: productId || null,
+        activityType: 'deal_created',
+        entityType: 'deal',
+        entityId: saved.id,
+        summary: `Published ${kind}: ${saved.title}`,
+        metadata: { kind, discountPercent: saved.discount_percent },
+      });
       await writer.notifySubscribers({
         businessId, type: kind,
         title: kind === 'restock' ? `${businessName} restocked an item` : `${businessName} added a deal`,

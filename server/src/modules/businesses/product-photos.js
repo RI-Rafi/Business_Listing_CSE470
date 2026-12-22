@@ -32,7 +32,7 @@ export function readProductPhotos(req, res, next) {
 }
 
 // The product INSERT or UPDATE locks the item for the duration of this transaction.
-export async function saveProductWithPhotos(sql, values, files = [], removePhotoIds = '', thumbnail) {
+export async function saveProductWithPhotos(sql, values, files = [], removePhotoIds = '', thumbnail, options = {}) {
   const ids = typeof removePhotoIds === 'string' ? removePhotoIds.split(',').filter(Boolean) : null;
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
   if (!ids || ids.length > 3 || ids.some(id => !uuid.test(id))) {
@@ -79,6 +79,9 @@ export async function saveProductWithPhotos(sql, values, files = [], removePhoto
       product.thumbnail = cover.rows[0].thumbnail;
       product.private_preview = cover.rows[0].private_preview;
       product.photo_count = positions.rowCount + files.length;
+      if (typeof options?.onSaved === 'function') {
+        await options.onSaved(client, product);
+      }
     }
     await client.query('COMMIT');
     return result;

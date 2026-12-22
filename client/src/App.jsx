@@ -26,6 +26,9 @@ const MyServicesPage = lazy(() => import('./features/services/pages/MyServicesPa
 const FeatureRequestsPage = lazy(() => import('./features/feature-requests/FeatureRequestsPage.jsx'));
 const VerificationPage = lazy(() => import('./features/verification/VerificationPage.jsx'));
 const VerificationQueue = lazy(() => import('./features/verification/VerificationQueue.jsx'));
+const AssistantPage = lazy(() => import('./features/assistant/pages/AssistantPage.jsx'));
+const RemindersPage = lazy(() => import('./features/reminders/pages/RemindersPage.jsx'));
+const OwnerDashboardPage = lazy(() => import('./features/dashboard/pages/OwnerDashboardPage.jsx'));
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -80,11 +83,13 @@ function Layout({ user, onSignOut, featureRevision, refreshFeatures, children })
           <div className="nav-pages" id="nav-pages" ref={menu}>
             <Link to={user ? '/businesses' : '/#businesses'}>Businesses</Link>
             <Link to="/trending">Trending</Link>
+            <Link to="/assistant">Assistant</Link>
             <Link to="/map">Map</Link>
             <Link to={user ? '/services' : '/#services'}>Services</Link>
             {user && <>
               <Link to="/bookmarks">Bookmarks</Link>
               <Link to="/deals">Deals</Link>
+              <Link to="/reminders">Reminders</Link>
               <button className="nav-signout" onClick={onSignOut}>Sign out</button>
             </>}
           </div>
@@ -196,6 +201,8 @@ export default function App() {
           <Route path="/requests/:id" element={<ProtectedFeature user={user} loading={loading} from={appLocation.pathname}><RequestReviewPage /></ProtectedFeature>} />
           <Route path="/businesses/:businessId/website" element={<ShopWebsitePage />} />
           <Route path="/trending" element={<TrendingPage />} />
+          <Route path="/assistant" element={<AssistantPage user={user} />} />
+          <Route path="/reminders" element={<ProtectedFeature user={user} loading={loading} from="/reminders"><RemindersPage /></ProtectedFeature>} />
 
           {/* SAF-1: Map Search */}
           <Route path="/map" element={<MapPage />} />
@@ -204,6 +211,7 @@ export default function App() {
           <Route path="/bookmarks" element={<ProtectedFeature user={user} loading={loading} from="/bookmarks"><BookmarksPage /></ProtectedFeature>} />
           <Route path="/deals" element={<DealsPage />} />
           <Route path="/owner/deals" element={<ProtectedFeature user={user} loading={loading} from="/owner/deals"><OwnerDealsPage /></ProtectedFeature>} />
+          <Route path="/owner/dashboard" element={<ProtectedFeature user={user} loading={loading} from="/owner/dashboard"><OwnerDashboardPage /></ProtectedFeature>} />
 
           {/* MAL-4: Notification Trash */}
           <Route path="/notifications/trash" element={<ProtectedFeature user={user} loading={loading} from="/notifications/trash"><TrashPage /></ProtectedFeature>} />

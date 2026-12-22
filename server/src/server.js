@@ -5,12 +5,14 @@ import { pool } from './config/database.js';
 import { env } from './config/env.js';
 import { startBookingWorker } from './modules/subscriptions/booking-worker.js';
 import { startBookingExpiryWorker } from './modules/service-people/booking-expiry.js';
+import { startReminderWorker } from './modules/reminders/reminders.worker.js';
 
 function start() {
   const server = createServer(app);
   attachNotificationSocket(server);
   startBookingWorker();
   startBookingExpiryWorker();
+  startReminderWorker();
   server.listen(env.PORT, () => {
     console.log(`API listening at http://localhost:${env.PORT}`);
   });

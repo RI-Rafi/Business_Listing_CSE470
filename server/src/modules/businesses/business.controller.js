@@ -5,6 +5,12 @@ import { saveProductWithPhotos } from './product-photos.js';
 import { randomUUID } from 'node:crypto';
 import { geocodeDhaka } from './geocode.js';
 import { recordAnalyticsEvents } from '../analytics/analytics.repository.js';
+import {
+  buildProductChangeSummary,
+  logUserActivitySafe,
+  recordProductHistory,
+  recordUserActivity,
+} from '../analytics/history.service.js';
 import { registerNotificationResponseHandler, withNotificationTransaction } from '../notifications/notification.service.js';
 
 function normalizeWebsiteUrl(value) {
@@ -170,6 +176,14 @@ export async function removeBookmark(request, response, next) {
     if (!UUID_RE.test(businessId)) return response.status(404).json({ message: 'Business not found.' });
     await query('DELETE FROM bookmarks WHERE customer_id = $1 AND business_id = $2', [request.user.sub, businessId]);
     const countResult = await query('SELECT COUNT(*)::int AS count FROM bookmarks WHERE business_id = $1', [businessId]);
+    await logUserActivitySafe({
+      businessId,
+      userId: request.user.sub,
+      activityType: 'bookmark_removed',
+      entityType: 'business',
+      entityId: businessId,
+      summary: 'Removed bookmark from shop',
+    });
     response.json({ bookmarked: false, bookmarkCount: countResult.rows[0].count });
   } catch (error) { next(error); }
 }
@@ -217,6 +231,33 @@ export async function createProduct(request, response, next) {
        RETURNING id, name, description, price, stock_quantity, category, created_at`,
       [request.params.businessId, name.trim(), `${slugBase}-${randomUUID().slice(0, 8)}`, String(description).slice(0, 2000), parsedPrice, parsedStock, String(category).slice(0, 100)],
       request.files, undefined, request.body.thumbnail,
+      {
+        onSaved: async (client, product) => {
+          await recordProductHistory(client, {
+            businessId: request.params.businessId,
+            productId: product.id,
+            productName: product.name,
+            changedBy: request.user.sub,
+            newPrice: product.price,
+            newStock: product.stock_quantity,
+            isCreate: true,
+            changeSource: 'owner_create',
+          });
+          await recordUserActivity(client, {
+            businessId: request.params.businessId,
+            userId: request.user.sub,
+            productId: product.id,
+            activityType: 'product_created',
+            entityType: 'product',
+            entityId: product.id,
+            summary: buildProductChangeSummary(product.name, 'created', {
+              newPrice: product.price,
+              newStock: product.stock_quantity,
+            }),
+            metadata: { price: Number(product.price), stock: Number(product.stock_quantity) },
+          });
+        },
+      },
     );
     response.status(201).json({ product: result.rows[0] });
   } catch (error) { next(error); }
@@ -240,6 +281,15 @@ export async function updateProduct(request, response, next) {
       return response.status(400).json({ message: 'Enter a valid item name, price, and whole-number quantity.' });
     }
 
+    const previousRes = await query(
+      `SELECT name, price, stock_quantity
+       FROM products
+       WHERE id=$1 AND business_id=$2 AND is_active=TRUE`,
+      [request.params.productId, request.params.businessId],
+    );
+    const previousProduct = previousRes.rows[0] || null;
+    if (!previousProduct) return response.status(404).json({ message: 'Item not found.' });
+
     const result = await saveProductWithPhotos(
       `UPDATE products
        SET name=$1, description=$2, price=$3, stock_quantity=$4, category=$5, updated_at=NOW()
@@ -248,6 +298,44 @@ export async function updateProduct(request, response, next) {
       [name.trim(), description.slice(0, 2000), parsedPrice, parsedStock, category.slice(0, 100), request.params.productId, request.params.businessId],
       request.files,
       request.body.removePhotoIds, request.body.thumbnail,
+      {
+        onSaved: async (client, product) => {
+          const hist = await recordProductHistory(client, {
+            businessId: request.params.businessId,
+            productId: product.id,
+            productName: product.name,
+            changedBy: request.user.sub,
+            oldPrice: previousProduct.price,
+            newPrice: product.price,
+            oldStock: previousProduct.stock_quantity,
+            newStock: product.stock_quantity,
+            changeSource: 'owner_edit',
+          });
+          if (hist) {
+            await recordUserActivity(client, {
+              businessId: request.params.businessId,
+              userId: request.user.sub,
+              productId: product.id,
+              activityType: 'product_updated',
+              entityType: 'product',
+              entityId: product.id,
+              summary: buildProductChangeSummary(product.name, hist.change_type, {
+                oldPrice: previousProduct.price,
+                newPrice: product.price,
+                oldStock: previousProduct.stock_quantity,
+                newStock: product.stock_quantity,
+              }),
+              metadata: {
+                changeType: hist.change_type,
+                oldPrice: Number(previousProduct.price),
+                newPrice: Number(product.price),
+                oldStock: Number(previousProduct.stock_quantity),
+                newStock: Number(product.stock_quantity),
+              },
+            });
+          }
+        },
+      },
     );
     if (!result.rowCount) return response.status(404).json({ message: 'Item not found.' });
     response.json({ product: result.rows[0] });
@@ -276,9 +364,78 @@ export async function saveMarketItems(req, res, next) {
     const own = await client.query("SELECT id FROM businesses WHERE id=$1 AND owner_id=$2 AND LOWER(category) IN ('market','grocery','groceries') FOR UPDATE", [req.params.businessId, req.user.sub]);
     if (!own.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({message:'Market business not found.'}); }
     for (const item of rows) {
-      const found = await client.query('SELECT id FROM products WHERE business_id=$1 AND LOWER(name)=LOWER($2) LIMIT 1 FOR UPDATE', [req.params.businessId,item.name.trim()]);
-      if (found.rowCount) await client.query('UPDATE products SET price=$1,stock_quantity=stock_quantity+$2,quantity_unit=$3,currency=\'BDT\',updated_at=NOW() WHERE id=$4', [Number(item.price),Number(item.quantity),item.unit,found.rows[0].id]);
-      else await client.query('INSERT INTO products(business_id,name,slug,description,price,stock_quantity,category,quantity_unit,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8,\'BDT\')', [req.params.businessId,item.name.trim(),`${item.name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,120)||'item'}-${randomUUID().slice(0,8)}`,item.description||'',Number(item.price),Number(item.quantity),item.category||'Market',item.unit]);
+      const found = await client.query(
+        'SELECT id, name, price, stock_quantity FROM products WHERE business_id=$1 AND LOWER(name)=LOWER($2) LIMIT 1 FOR UPDATE',
+        [req.params.businessId, item.name.trim()],
+      );
+      if (found.rowCount) {
+        const prev = found.rows[0];
+        const nextPrice = Number(item.price);
+        const addedQty = Number(item.quantity);
+        const nextStock = Number(prev.stock_quantity) + addedQty;
+        await client.query(
+          'UPDATE products SET price=$1,stock_quantity=stock_quantity+$2,quantity_unit=$3,currency=\'BDT\',updated_at=NOW() WHERE id=$4',
+          [nextPrice, addedQty, item.unit, prev.id],
+        );
+        const hist = await recordProductHistory(client, {
+          businessId: req.params.businessId,
+          productId: prev.id,
+          productName: prev.name,
+          changedBy: req.user.sub,
+          oldPrice: prev.price,
+          newPrice: nextPrice,
+          oldStock: prev.stock_quantity,
+          newStock: nextStock,
+          changeSource: 'market_bulk',
+          note: `Bulk restock (+${addedQty})`,
+        });
+        if (hist) {
+          await recordUserActivity(client, {
+            businessId: req.params.businessId,
+            userId: req.user.sub,
+            productId: prev.id,
+            activityType: 'product_updated',
+            entityType: 'product',
+            entityId: prev.id,
+            summary: buildProductChangeSummary(prev.name, hist.change_type, {
+              oldPrice: prev.price,
+              newPrice: nextPrice,
+              oldStock: prev.stock_quantity,
+              newStock: nextStock,
+            }),
+            metadata: { source: 'market_bulk', addedQty },
+          });
+        }
+      } else {
+        const inserted = await client.query(
+          'INSERT INTO products(business_id,name,slug,description,price,stock_quantity,category,quantity_unit,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8,\'BDT\') RETURNING id,name,price,stock_quantity',
+          [req.params.businessId, item.name.trim(), `${item.name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,120)||'item'}-${randomUUID().slice(0,8)}`, item.description||'', Number(item.price), Number(item.quantity), item.category||'Market', item.unit],
+        );
+        const created = inserted.rows[0];
+        await recordProductHistory(client, {
+          businessId: req.params.businessId,
+          productId: created.id,
+          productName: created.name,
+          changedBy: req.user.sub,
+          newPrice: created.price,
+          newStock: created.stock_quantity,
+          isCreate: true,
+          changeSource: 'market_bulk',
+        });
+        await recordUserActivity(client, {
+          businessId: req.params.businessId,
+          userId: req.user.sub,
+          productId: created.id,
+          activityType: 'product_created',
+          entityType: 'product',
+          entityId: created.id,
+          summary: buildProductChangeSummary(created.name, 'created', {
+            newPrice: created.price,
+            newStock: created.stock_quantity,
+          }),
+          metadata: { source: 'market_bulk' },
+        });
+      }
     }
     await client.query('COMMIT');
     const saved = await query('SELECT id,name,price,stock_quantity,quantity_unit,currency,product_thumbnail(id) AS thumbnail FROM products WHERE business_id=$1 AND is_active=TRUE ORDER BY name',[req.params.businessId]);
@@ -289,10 +446,45 @@ export async function updateMarketItem(req,res,next) {
   try { if (!(await ownsBusiness(req.params.businessId,req.user.sub))) return res.status(404).json({message:'Market business not found.'});
     const {name,price,quantity,unit}=req.body;
     if(typeof name!=='string'||!name.trim()||!Number.isFinite(Number(price))||Number(price)<0||!Number.isInteger(Number(quantity))||Number(quantity)<0||!['Dozen','KG','Per Item'].includes(unit)) return res.status(400).json({message:'Check item details.'});
+    const prevRes = await query('SELECT name, price, stock_quantity FROM products WHERE id=$1 AND business_id=$2', [req.params.itemId, req.params.businessId]);
+    const prevItem = prevRes.rows[0] || null;
+    if (!prevItem) return res.status(404).json({ message: 'Item not found.' });
     const r = await saveProductWithPhotos(
       'UPDATE products SET name=$1,price=$2,stock_quantity=$3,quantity_unit=$4,updated_at=NOW() WHERE id=$5 AND business_id=$6 RETURNING id,name,price,stock_quantity,quantity_unit,currency,updated_at',
       [name.trim(), Number(price), Number(quantity), unit, req.params.itemId, req.params.businessId],
       [], req.body.removePhotoIds, req.body.thumbnail,
+      {
+        onSaved: async (client, product) => {
+          const hist = await recordProductHistory(client, {
+            businessId: req.params.businessId,
+            productId: product.id,
+            productName: product.name,
+            changedBy: req.user.sub,
+            oldPrice: prevItem.price,
+            newPrice: product.price,
+            oldStock: prevItem.stock_quantity,
+            newStock: product.stock_quantity,
+            changeSource: 'market_edit',
+          });
+          if (hist) {
+            await recordUserActivity(client, {
+              businessId: req.params.businessId,
+              userId: req.user.sub,
+              productId: product.id,
+              activityType: 'product_updated',
+              entityType: 'product',
+              entityId: product.id,
+              summary: buildProductChangeSummary(product.name, hist.change_type, {
+                oldPrice: prevItem.price,
+                newPrice: product.price,
+                oldStock: prevItem.stock_quantity,
+                newStock: product.stock_quantity,
+              }),
+              metadata: { source: 'market_edit', changeType: hist.change_type },
+            });
+          }
+        },
+      },
     );
     if(!r.rowCount)return res.status(404).json({message:'Item not found.'}); res.json({item:r.rows[0]});
   } catch(e){next(e);}
@@ -334,6 +526,16 @@ export async function placeItemRequest(client, writer, { customerId, businessId,
     [item.product_id, item.customer_id, quantity],
   );
   const requester = item.customer_name || item.customer_email;
+  await recordUserActivity(client, {
+    businessId: item.business_id,
+    userId: item.customer_id,
+    productId: item.product_id,
+    activityType: 'item_request_created',
+    entityType: 'item_request',
+    entityId: inserted.rows[0].id,
+    summary: `Requested ${quantity} × ${item.product_name}`,
+    metadata: { quantity, productName: item.product_name },
+  });
   await writer.createNotification({
     userId: item.owner_id, type: 'item_request',
     title: `${item.business_name} received an item request`,
@@ -371,7 +573,7 @@ export async function requestProduct(req, res, next) {
 async function resolveItemRequest(client, writer, { requestId, businessId, ownerId, status, marketOnly = false }) {
   const marketFilter = marketOnly ? "AND LOWER(b.category) IN ('market','grocery','groceries')" : '';
   const { rows } = await client.query(
-    `SELECT ir.quantity, ir.product_id, ir.customer_id, p.name, b.name AS business_name,
+    `SELECT ir.quantity, ir.product_id, ir.customer_id, p.name, p.price, p.stock_quantity, b.name AS business_name,
             b.id AS business_id, b.category
      FROM item_requests ir JOIN products p ON p.id=ir.product_id JOIN businesses b ON b.id=p.business_id
      WHERE ir.id=$1 AND ir.status='pending' AND b.id=$2 AND b.owner_id=$3 ${marketFilter}
@@ -383,13 +585,42 @@ async function resolveItemRequest(client, writer, { requestId, businessId, owner
 
   if (status === 'provided' && ['market', 'grocery', 'groceries'].includes(item.category?.trim().toLowerCase())) {
     const stock = await client.query(
-      'UPDATE products SET stock_quantity=stock_quantity-$1,updated_at=NOW() WHERE id=$2 AND stock_quantity >= $1',
+      'UPDATE products SET stock_quantity=stock_quantity-$1,updated_at=NOW() WHERE id=$2 AND stock_quantity >= $1 RETURNING stock_quantity',
       [item.quantity, item.product_id],
     );
     if (!stock.rowCount) throw Object.assign(new Error('Not enough stock remains to provide this request.'), { status: 409 });
+    const nextStock = stock.rows?.[0]?.stock_quantity ?? (
+      item.stock_quantity !== undefined && item.stock_quantity !== null
+        ? Number(item.stock_quantity) - item.quantity
+        : null
+    );
+    if (nextStock !== null && item.stock_quantity !== undefined && item.stock_quantity !== null) {
+      await recordProductHistory(client, {
+        businessId: item.business_id,
+        productId: item.product_id,
+        productName: item.name,
+        changedBy: ownerId,
+        oldPrice: item.price ?? null,
+        newPrice: item.price ?? null,
+        oldStock: item.stock_quantity,
+        newStock: nextStock,
+        changeSource: 'item_request_fulfilled',
+        note: `Fulfilled request for ${item.quantity} unit${item.quantity > 1 ? 's' : ''}`,
+      });
+    }
   }
 
   await client.query('UPDATE item_requests SET status=$1,updated_at=NOW() WHERE id=$2', [status, requestId]);
+  await recordUserActivity(client, {
+    businessId: item.business_id,
+    userId: ownerId,
+    productId: item.product_id,
+    activityType: status === 'provided' ? 'item_request_provided' : 'item_request_rejected',
+    entityType: 'item_request',
+    entityId: requestId,
+    summary: `${status === 'provided' ? 'Provided' : 'Declined'} request: ${item.quantity} × ${item.name}`,
+    metadata: { quantity: item.quantity, customerId: item.customer_id },
+  });
   await writer.createNotification({
     userId: item.customer_id, type: 'item_request_confirmation',
     title: status === 'provided' ? 'Item request provided' : 'Item request declined',

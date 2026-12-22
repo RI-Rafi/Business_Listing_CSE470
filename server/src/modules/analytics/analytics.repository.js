@@ -34,9 +34,42 @@ export async function recordAnalyticsEvents(events, { userId = null } = {}) {
      SELECT b.id, $6::uuid, i.session_id, i.event_type, i.source, COALESCE(i.metadata, '{}'::jsonb)
      FROM input_rows i
      JOIN businesses b ON b.id = i.business_id AND b.status = 'active'
-     RETURNING id`,
+     RETURNING business_id, event_type, source, session_id, metadata`,
     [businessIds, eventTypes, sources, sessionIds, metadataList, userId],
   );
+
+  // Mirror high-signal visitor actions into user_activities for owner audit feeds (skip impression noise).
+  const notable = result.rows.filter((row) => row.event_type !== 'impression');
+  if (notable.length) {
+    try {
+      const actBusinessIds = notable.map((r) => r.business_id);
+      const actTypes = notable.map((r) => (
+        r.event_type === 'interaction' && r.metadata?.action
+          ? `interaction_${String(r.metadata.action).slice(0, 40)}`
+          : r.event_type
+      ));
+      const actSessions = notable.map((r) => r.session_id || null);
+      const actSummaries = notable.map((r) => {
+        if (r.event_type === 'shop_visit') return 'Visited virtual shop';
+        if (r.event_type === 'website_view') return 'Viewed shop storefront website';
+        if (r.event_type === 'business_click') return 'Clicked shop from directory';
+        if (r.event_type === 'grocery_order') return 'Placed a grocery request';
+        const action = r.metadata?.action || 'interaction';
+        return `Shop action: ${String(action).replace(/_/g, ' ')}`;
+      });
+      const actMeta = notable.map((r) => JSON.stringify({ source: r.source, ...(r.metadata || {}) }));
+      await query(
+        `INSERT INTO user_activities (business_id, user_id, session_id, activity_type, entity_type, entity_id, summary, metadata)
+         SELECT b_id, $7::uuid, sess, a_type, 'business', b_id, summ, meta
+         FROM UNNEST($1::uuid[], $2::varchar[], $3::varchar[], $4::varchar[], $5::jsonb[])
+              AS t(b_id, sess, a_type, summ, meta)
+         WHERE $6::boolean = TRUE`,
+        [actBusinessIds, actSessions, actTypes, actSummaries, actMeta, true, userId],
+      );
+    } catch (error) {
+      console.warn('Could not mirror analytics events into user_activities:', error.message);
+    }
+  }
 
   return result.rowCount;
 }

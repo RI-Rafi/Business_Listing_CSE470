@@ -11,6 +11,8 @@ const envSchema = z.object({
   GMAIL_CLIENT_ID: z.string().optional(),
   GMAIL_CLIENT_SECRET: z.string().optional(),
   GMAIL_REFRESH_TOKEN: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional().default(''),
+  GEMINI_MODEL: z.string().trim().min(1).optional().default('gemini-2.5-flash'),
 });
 
 const parsed = envSchema.safeParse(process.env);

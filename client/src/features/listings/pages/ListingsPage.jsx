@@ -12,6 +12,7 @@ import ShopNotificationForm from '../../notifications/components/ShopNotificatio
 
 const OwnerProductManager = lazy(() => import('../components/OwnerProductManager.jsx'));
 const OwnerDealsPage = lazy(() => import('../../deals/pages/OwnerDealsPage.jsx'));
+const OwnerDashboardPage = lazy(() => import('../../dashboard/pages/OwnerDashboardPage.jsx'));
 const ServicePeople = lazy(() => import('../../services/components/ServicePeople.jsx'));
 
 const categoryOptions = ['Haircut', 'Groceries', 'Stationery', 'Hardware Store', 'Hotel', 'Drycleaning', 'Restaurant', 'Pharmacy', 'Electronics', 'Clothing', 'Bakery', 'Beauty Salon'];
@@ -289,9 +290,10 @@ export default function ListingsPage({ directory = false, user }) {
         <div className="owner-tabs">
           <button type="button" className="category-tab" aria-pressed={activeTab === 'listings'} onClick={() => setActiveTab('listings')}>Profile</button>
           <button type="button" className="category-tab" aria-pressed={activeTab === 'deals'} onClick={() => setActiveTab('deals')}>My Deals</button>
+          <button type="button" className="category-tab" aria-pressed={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')}>Dashboard</button>
         </div>
       )}
-      <div hidden={!directory && activeTab === 'deals'}>
+      <div hidden={!directory && activeTab !== 'listings'}>
         {error && <p className="form-error page-message" role="alert">{error}</p>}
         {notice && <p className="form-success page-message" role="status">{notice}</p>}
         {!directory && <section className="owner-profile">
@@ -320,6 +322,7 @@ export default function ListingsPage({ directory = false, user }) {
               </div> : <>
                 <div className="owner-shop-actions">
                   <Link className="category-tab" to={`/businesses/${item.id}`} state={{ source: 'owner_workspace' }} onClick={() => trackShopClick(item.id, 'owner_workspace')}>View virtual shop</Link>
+                  <Link className="category-tab" to={`/owner/dashboard?businessId=${item.id}`}>Dashboard</Link>
                   {!item.is_verified && <Link className="category-tab" to={`/verification/${item.id}`}>{item.verification_pending ? 'View progress' : 'Verify Business'}</Link>}
                   {!item.verification_pending && <button type="button" className="category-tab" onClick={() => startEditBusiness(item)}>Edit profile</button>}
                 </div>
@@ -384,6 +387,7 @@ export default function ListingsPage({ directory = false, user }) {
         ) : null}
       </div>
       {!directory && activeTab === 'deals' && <Suspense fallback={<p role="status">Loading deals…</p>}><OwnerDealsPage /></Suspense>}
+      {!directory && activeTab === 'dashboard' && <Suspense fallback={<p role="status">Loading dashboard…</p>}><OwnerDashboardPage embedded /></Suspense>}
     </section>
   );
 }

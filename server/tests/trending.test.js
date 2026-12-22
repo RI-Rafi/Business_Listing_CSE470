@@ -296,6 +296,16 @@ test('Express app mounts analytics and business routes cleanly and validates bad
 
     const badQueryRes = await fetch(`${baseUrl}/api/analytics/trending?window=999d`);
     assert.equal(badQueryRes.status, 400);
+
+    const cors5174 = await fetch(`${baseUrl}/api/analytics/trending?window=999d`, {
+      headers: { Origin: 'http://localhost:5174' },
+    });
+    assert.equal(cors5174.headers.get('access-control-allow-origin'), 'http://localhost:5174');
+
+    const corsUntrusted = await fetch(`${baseUrl}/api/analytics/trending?window=999d`, {
+      headers: { Origin: 'https://evil.example.com' },
+    });
+    assert.equal(corsUntrusted.headers.get('access-control-allow-origin'), null);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
