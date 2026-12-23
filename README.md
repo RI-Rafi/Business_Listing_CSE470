@@ -27,6 +27,10 @@ Create an owner account at `/register`, then sign in to open `/listings`. The li
 
 The supplied Neon connection is stored only in the ignored `server/.env`. For another machine, copy `server/.env.example` to `server/.env`, then set `DATABASE_URL` and a strong `JWT_SECRET`.
 
+## Business photo previews
+
+Run `npm run db:migrate` when updating an existing installation. Migration 014 adds a WebP preview column. The migration command fills missing previews for existing uploads and keeps the original photos. New uploads get a preview when saved. Published shops use versioned image URLs with a one-day browser cache. Private previews travel with the authorized shop response.
+
 ## Service history and salary
 
 Run `npm run db:migrate` to apply `020_service_history.sql`, `021_salary_payments.sql` and `022_salary_demos.sql`. The app calculates wages in BDT, records cash payments and supports free online simulations.
@@ -86,10 +90,6 @@ $env:PAYMENT_TEST_DB = '1'
 npm.cmd test
 Remove-Item Env:PAYMENT_TEST_DB
 ```
-
-## Business photo previews
-
-Run `npm run db:migrate` when updating an existing installation. Migration 014 adds a WebP preview column. The migration command fills missing previews for existing uploads and keeps the original photos. New uploads get a preview when saved. Published shops use versioned image URLs with a one-day browser cache. Private previews travel with the authorized shop response.
 
 ## Business verification
 

@@ -46,6 +46,8 @@ test('checkout, validation, callbacks, stock, notifications and private invoices
     finally { db.release(true); await pool.end(); }
   });
   await db.query('BEGIN; SET LOCAL search_path = pg_temp');
+  // Session validation reads this table even for users who never reset a password.
+  await db.query('CREATE TEMP TABLE account_password_security (user_id uuid PRIMARY KEY, session_version integer DEFAULT 0)');
   for (const name of ['users', 'businesses', 'products', 'orders', 'order_items', 'notifications', 'product_history']) {
     await db.query(`CREATE TEMP TABLE ${name} (LIKE public.${name} INCLUDING ALL)`);
   }

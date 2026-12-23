@@ -55,6 +55,8 @@ test('service invitations, shifts, bookings, owner pay and public experience', {
     finally { db.release(true); await pool.end(); }
   });
   await db.query('BEGIN; SET LOCAL search_path=pg_temp');
+  // Session validation reads this table even for users who never reset a password.
+  await db.query('CREATE TEMP TABLE account_password_security (user_id uuid PRIMARY KEY, session_version integer DEFAULT 0)');
   for (const table of ['businesses','business_service_people','service_person_work_sessions','users','notifications','user_activities']) {
     // Let 020 install its named partial index just once. LIKE INCLUDING ALL
     // otherwise copies the live index under a new, generated name.
