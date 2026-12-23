@@ -4,6 +4,7 @@ import { apiRequest } from '../../../api/http.js';
 import ProductPhotoGallery, { InspectItemPhotos, ItemThumbnail } from '../../listings/components/ProductPhotoGallery.jsx';
 import { trackShopInteraction } from '../../../api/analytics.js';
 import ItemHoverMenu from '../../listings/components/ItemHoverMenu.jsx';
+import { AddToCart } from '../../payments/Cart.jsx';
 
 const blank = () => ({ name: '', price: '', quantity: '', unit: 'Per Item' });
 export default function MarketInventory({
@@ -101,6 +102,7 @@ export default function MarketInventory({
               type="number"
               min="1"
               max={item.stock_quantity}
+              aria-label={`Quantity for ${item.name}`}
               value={customerQty[item.id] || 1}
               onChange={(e) => setCustomerQty({ ...customerQty, [item.id]: e.target.value })}
             />
@@ -111,6 +113,7 @@ export default function MarketInventory({
             >
               Request
             </button>
+            <AddToCart product={item} quantity={customerQty[item.id]} businessId={businessId} businessName={businessName} />
           </div>
         )}
       </article>

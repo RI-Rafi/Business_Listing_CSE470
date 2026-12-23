@@ -2,6 +2,12 @@ import { pool, query } from '../../config/database.js';
 import { registerNotificationResponseHandler, withNotificationTransaction } from '../notifications/notification.service.js';
 import { logUserActivitySafe, recordUserActivity } from '../analytics/history.service.js';
 import { expirePendingBookings } from './booking-expiry.js';
+import { finishExpired } from './work-history.js';
+import { workReport } from './work-report.js';
+
+function validWage(value) {
+  return /^(0|[1-9]\d{0,9})(\.\d{1,2})?$/.test(String(value));
+}
 
 async function isOwner(businessId, userId) {
   const result = await query('SELECT id FROM businesses WHERE id=$1 AND owner_id=$2', [businessId, userId]);
@@ -11,12 +17,12 @@ async function isOwner(businessId, userId) {
 async function refreshAvailability(db, filter, params, changed) {
   await expirePendingBookings(db, filter, params, changed);
   await db.query(`UPDATE business_service_people SET status='available', customer_id=NULL, status_until=NULL
-    WHERE ${filter} AND status IN ('busy','break') AND status_until<=NOW()`, params);
+    WHERE ${filter} AND status IN ('busy','break') AND status_until<=statement_timestamp()`, params);
 }
 
 // Polling is read-only until a deadline has actually passed. If it has,
 // perform the normal guarded transition and read back the winning state.
-const dueSql = `((sp.status='booked' AND sp.booking_accepted_at IS NULL
+const dueSql = `statement_timestamp() AS as_of, ((sp.status='booked' AND sp.booking_accepted_at IS NULL
     AND (sp.booking_expires_at IS NULL OR sp.booking_expires_at <= statement_timestamp()))
   OR (sp.status IN ('busy','break') AND sp.status_until <= statement_timestamp())) AS due`;
 
@@ -34,10 +40,11 @@ export async function listMyServicePeople(req, res, next) {
     const rows = await readAvailability(
       `SELECT ${dueSql}, sp.id,sp.service_name,sp.seat_number,sp.status,sp.status_until,
               sp.booking_expires_at,sp.booking_accepted_at,sp.accepted_at,b.id AS business_id,
+              sp.duty_kind,sp.duty_started_at,sp.service_started_at,sp.service_duration_minutes,
               b.name AS business_name,b.category,b.city
        FROM business_service_people sp JOIN businesses b ON b.id=sp.business_id
        WHERE sp.user_id=$1 ORDER BY sp.created_at DESC`, [req.user.sub], 'user_id=$1');
-    res.json({ data: rows.map(({ due, ...person }) => person), serverTime: Date.now() });
+    res.json({ data: rows.map(({ due, as_of, ...person }) => person), serverTime: rows[0]?.as_of.getTime() ?? Date.now() });
   } catch (error) { next(error); }
 }
 
@@ -46,6 +53,9 @@ export async function getServicePeople(req, res, next) {
     const rows = await readAvailability(
       `SELECT ${dueSql}, b.service_person_required AS required, b.service_seat_count AS "seatCount",
               sp.id, sp.service_name, sp.seat_number, sp.status, sp.status_until, sp.booking_expires_at, sp.booking_accepted_at, sp.service_duration_minutes,
+              (sp.history_public AND b.status='active' AND sp.accepted_at IS NOT NULL) AS history_public,
+              CASE WHEN sp.user_id=$2::uuid THEN sp.duty_kind END AS duty_kind,
+              CASE WHEN sp.user_id=$2::uuid THEN sp.duty_started_at END AS duty_started_at,
               CASE WHEN b.owner_id=$2::uuid THEN sp.hourly_wage ELSE NULL END AS hourly_wage,
               u.full_name AS name, (sp.user_id=$2::uuid) AS is_self,
               (sp.status='booked' AND sp.customer_id=$2::uuid) AS booked_by_me,
@@ -56,8 +66,8 @@ export async function getServicePeople(req, res, next) {
        WHERE b.id=$1 ORDER BY sp.seat_number NULLS LAST, sp.created_at`,
       [req.params.businessId, req.user?.sub || null], 'business_id=$1');
     const { required = false, seatCount = 0 } = rows[0] || {};
-    const data = rows.filter(row => row.id).map(({ required, seatCount, due, ...person }) => person);
-    res.json({ data, serverTime: Date.now(), settings: { required, seatCount } });
+    const data = rows.filter(row => row.id).map(({ required, seatCount, due, as_of, ...person }) => person);
+    res.set('Cache-Control','private, no-store').json({ data, serverTime: rows[0]?.as_of.getTime() ?? Date.now(), settings: { required, seatCount } });
   } catch (error) { next(error); }
 }
 
@@ -80,6 +90,7 @@ export async function assignServicePerson(req, res, next) {
     const { serviceName, email, seatNumber = null, serviceDurationMinutes = 20, hourlyWage = 0 } = req.body;
     if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
     if (typeof serviceName !== 'string' || !serviceName.trim()) return res.status(400).json({ message: 'Add a service person name.' });
+    if (!validWage(hourlyWage)) return res.status(400).json({ message: 'Enter a valid hourly wage in BDT.' });
     const user = await query(`SELECT id, full_name FROM users WHERE LOWER(email)=LOWER($1) AND is_active=TRUE`, [String(email || '').trim()]);
     if (!user.rowCount) return res.status(404).json({ message: 'No active Business Listing account uses that email.' });
     if (user.rows[0].id === req.user.sub) return res.status(400).json({ message: 'Assign another account as the service person.' });
@@ -101,17 +112,14 @@ export async function assignServicePerson(req, res, next) {
       const added = await client.query(
         `INSERT INTO business_service_people (business_id,user_id,service_name,seat_number,service_duration_minutes,hourly_wage)
          VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (business_id,user_id) DO UPDATE SET service_name=EXCLUDED.service_name, seat_number=EXCLUDED.seat_number, service_duration_minutes=EXCLUDED.service_duration_minutes, hourly_wage=EXCLUDED.hourly_wage, accepted_at=NULL, status='pending'
-         RETURNING id`, [req.params.businessId, user.rows[0].id, serviceName.trim().slice(0,100), seatNumber, Math.max(1,Math.min(480,Number(serviceDurationMinutes)||20)), Math.max(0,Number(hourlyWage)||0)]);
+         WHERE business_service_people.accepted_at IS NULL
+         RETURNING id`, [req.params.businessId, user.rows[0].id, serviceName.trim().slice(0,100), seatNumber, Math.max(1,Math.min(480,Number(serviceDurationMinutes)||20)), hourlyWage]);
+      if (!added.rowCount) throw Object.assign(new Error('Already assigned. Update the rate in employee records.'), { status: 409 });
       await recordUserActivity(client, {
-    businessId: rows[0].business_id,
-    userId: customerId,
-    activityType: 'service_booking_created',
-    entityType: 'service_person',
-    entityId: rows[0].id,
-    summary: `Booked ${rows[0].service_name}`,
-    metadata: { servicePersonId: rows[0].id, providerUserId: rows[0].user_id },
-  });
-  await writer.createNotification({
+        businessId: req.params.businessId, userId: req.user.sub, activityType: 'service_person_invited',
+        entityType: 'service_person', entityId: added.rows[0].id, summary: 'Invited a service person',
+      });
+      await writer.createNotification({
         userId: user.rows[0].id, type: 'service_person_invitation', title: 'Service person invitation',
         message: `You have been invited to provide ${serviceName.trim()} at ${shop.rows[0].name}.`,
         data: { servicePersonId: added.rows[0].id, actions: ['accept', 'decline'] },
@@ -132,7 +140,7 @@ export async function acceptServicePerson(req, res, next) {
       );
       const result = await client.query(
         `UPDATE business_service_people SET accepted_at=COALESCE(accepted_at,NOW()),
-         status=CASE WHEN accepted_at IS NULL THEN 'available' ELSE status END WHERE id=$1 AND user_id=$2 RETURNING id`,
+         status=CASE WHEN accepted_at IS NULL THEN 'available' ELSE status END WHERE id=$1 AND user_id=$2 AND status='pending' RETURNING id`,
         [req.params.id, req.user.sub],
       );
       if (!result.rowCount) throw Object.assign(new Error('Service invitation not found.'), { status: 404 });
@@ -145,8 +153,10 @@ export async function acceptServicePerson(req, res, next) {
 export async function removeServicePerson(req, res, next) {
   try {
     if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
-    const result = await query('DELETE FROM business_service_people WHERE id=$1 AND business_id=$2 RETURNING id', [req.params.id, req.params.businessId]);
-    if (!result.rowCount) return res.status(404).json({ message: 'Service person not found.' });
+    await finishExpired('id', req.params.id);
+    const result = await query(`DELETE FROM business_service_people WHERE id=$1 AND business_id=$2
+      AND status NOT IN ('booked','busy') AND duty_kind IS NULL RETURNING id`, [req.params.id, req.params.businessId]);
+    if (!result.rowCount) return res.status(409).json({ message: 'Finish active shifts and bookings before removing the person.' });
     res.json({ removed: true });
   } catch (error) { next(error); }
 }
@@ -156,21 +166,28 @@ export async function getServicePersonStatistics(req, res, next) {
     if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
     const assignment = await query('SELECT user_id,hourly_wage FROM business_service_people WHERE id=$1 AND business_id=$2', [req.params.id, req.params.businessId]);
     if (!assignment.rowCount) return res.status(404).json({ message: 'Service person not found.' });
-    const result = await query(`SELECT customer_name,worked_minutes,started_at,ended_at,ROUND($3::numeric*worked_minutes/60.0,2) AS wage FROM service_person_work_sessions WHERE business_id=$1 AND service_person_user_id=$2 AND started_at>=date_trunc('month',NOW()) AND started_at<date_trunc('month',NOW())+INTERVAL '1 month' ORDER BY started_at DESC`, [req.params.businessId, assignment.rows[0].user_id, assignment.rows[0].hourly_wage]);
-    const totalMinutes = result.rows.reduce((sum, row) => sum + Number(row.worked_minutes), 0);
-    const hourlyWage = Number(assignment.rows[0].hourly_wage);
-    const monthlyWage = hourlyWage * totalMinutes / 60;
-    res.json({ data: result.rows, totalMinutes, hourlyWage, monthlyWage: Number(monthlyWage.toFixed(2)) });
+    await finishExpired('id', req.params.id);
+    const { rows } = await query(`SELECT *, statement_timestamp() AS as_of FROM service_person_work_sessions
+      WHERE business_id=$1 AND service_person_user_id=$2 ORDER BY started_at DESC`,
+      [req.params.businessId, assignment.rows[0].user_id]);
+    const month = workReport(rows, rows[0]?.as_of || new Date(), true).months[0];
+    const data = month.days.flatMap(day => day.entries.map(entry => ({
+      customer_name: entry.customer || entry.kind, started_at: entry.start, ended_at: entry.end,
+      worked_minutes: entry.seconds / 60, wage: (entry.rate * entry.seconds / 3600).toFixed(2),
+    })));
+    res.json({ data, totalMinutes: month.seconds / 60, hourlyWage: Number(assignment.rows[0].hourly_wage), monthlyWage: month.pay / 100 });
   } catch (error) { next(error); }
 }
 
 export async function updateServicePersonWage(req, res, next) {
   try {
     if (!await isOwner(req.params.businessId, req.user.sub)) return res.status(404).json({ message: 'Business not found.' });
-    const wage = Number(req.body.hourlyWage);
-    if (!Number.isFinite(wage) || wage < 0) return res.status(400).json({ message: 'Enter a valid hourly wage.' });
-    const result = await query('UPDATE business_service_people SET hourly_wage=$1 WHERE id=$2 AND business_id=$3 RETURNING hourly_wage', [wage, req.params.id, req.params.businessId]);
-    if (!result.rowCount) return res.status(404).json({ message: 'Service person not found.' });
+    const wage = req.body.hourlyWage;
+    if (!validWage(wage)) return res.status(400).json({ message: 'Enter a valid hourly wage.' });
+    const result = await query(`UPDATE business_service_people SET hourly_wage=$1
+      WHERE id=$2 AND business_id=$3 AND status<>'busy' AND duty_kind IS NULL RETURNING hourly_wage`,
+      [wage, req.params.id, req.params.businessId]);
+    if (!result.rowCount) return res.status(409).json({ message: 'Rate unavailable. Finish active work before changing the rate.' });
     res.json({ hourlyWage: result.rows[0].hourly_wage });
   } catch (error) { next(error); }
 }
@@ -237,7 +254,8 @@ export async function updateServicePersonStatus(req, res, next) {
     if (status === 'available') {
       const completed = await query(
         `UPDATE business_service_people SET status='available', status_until=NULL, customer_id=NULL,
-         booking_expires_at=NULL, booking_accepted_at=NULL WHERE id=$1 AND user_id=$2
+         booking_expires_at=NULL, booking_accepted_at=NULL WHERE id=$1 AND user_id=$2 AND accepted_at IS NOT NULL
+         AND status IN ('busy','absent','break')
          RETURNING id,business_id,service_name,status,status_until`, [req.params.id, req.user.sub]);
       if (!completed.rowCount) return res.status(404).json({ message: 'Service person not found.' });
       await logUserActivitySafe({
@@ -251,12 +269,14 @@ export async function updateServicePersonStatus(req, res, next) {
       return res.json({ servicePerson: completed.rows[0] });
     }
     if (status === 'present') {
+      await finishExpired('user_id', req.user.sub);
       const seconds = Math.max(1, Math.min(28_800, Number(remainingSeconds) || duration * 60));
       const started = await query(
-        `UPDATE business_service_people SET status='busy', status_until=NOW()+($1::int * INTERVAL '1 second'),
-         service_started_at=CASE WHEN status='booked' THEN NOW() ELSE service_started_at END,
+        `UPDATE business_service_people SET status='busy', status_until=statement_timestamp()+($1::int * INTERVAL '1 second'),
+         service_started_at=CASE WHEN status='booked' THEN statement_timestamp() ELSE service_started_at END,
          booking_expires_at=NULL WHERE id=$2 AND user_id=$3
-         AND ((status='booked' AND booking_accepted_at IS NOT NULL) OR status='busy')
+         AND accepted_at IS NOT NULL AND ((status='booked' AND booking_accepted_at IS NOT NULL)
+           OR (status='busy' AND status_until > statement_timestamp()))
          RETURNING id,status,status_until`, [seconds, req.params.id, req.user.sub]);
       if (!started.rowCount) return res.status(409).json({ message: 'Accept the customer booking before marking them present.' });
       return res.json({ servicePerson: started.rows[0] });
@@ -267,7 +287,8 @@ export async function updateServicePersonStatus(req, res, next) {
        customer_id=CASE WHEN $1 IN ('available','absent') THEN NULL ELSE customer_id END,
        booking_expires_at=CASE WHEN $1 IN ('available','absent','busy') THEN NULL ELSE booking_expires_at END,
        booking_accepted_at=CASE WHEN $1 IN ('available','absent') THEN NULL ELSE booking_accepted_at END
-       WHERE id=$3 AND user_id=$4 RETURNING id,status,status_until`, [mapped, until, req.params.id, req.user.sub]);
+       WHERE id=$3 AND user_id=$4 AND accepted_at IS NOT NULL AND status IN ('available','break','absent')
+       RETURNING id,status,status_until`, [mapped, until, req.params.id, req.user.sub]);
     if (!result.rowCount) return res.status(404).json({ message: 'Service person not found.' });
     res.json({ servicePerson: result.rows[0] });
   } catch (error) { next(error); }

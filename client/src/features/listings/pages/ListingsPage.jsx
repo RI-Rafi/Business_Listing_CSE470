@@ -193,7 +193,10 @@ export default function ListingsPage({ directory = false, user }) {
       let invitationError = '';
       try {
         if (businessForm.servicePersonRequired && businessForm.servicePersonEmail) {
-          await apiRequest(`/businesses/${created.id}/service-people`, { method: 'POST', body: JSON.stringify({ serviceName: businessForm.serviceName || (/salon|saloon|haircut/i.test(businessForm.category) ? 'Hair Dresser' : 'Service Person'), email: businessForm.servicePersonEmail, seatNumber: 1 }) });
+          await apiRequest(`/businesses/${created.id}/service-people`, { method: 'POST', body: JSON.stringify({
+            serviceName: businessForm.serviceName || (/salon|saloon|haircut/i.test(businessForm.category) ? 'Hair Dresser' : 'Service Person'),
+            email: businessForm.servicePersonEmail, seatNumber: 1, hourlyWage: Number(businessForm.hourlyWage || 0),
+          }) });
         }
       } catch (err) { invitationError = err.message; }
       navigate(`/verification/${created.id}`, { state: { invitationError } });
@@ -290,6 +293,9 @@ export default function ListingsPage({ directory = false, user }) {
       {!directory && (
         <div className="owner-tabs">
           <button type="button" className="category-tab" aria-pressed={activeTab === 'listings'} onClick={() => setActiveTab('listings')}>Profile</button>
+          <Link className="category-tab" to="/payments">Order history</Link>
+          <Link className="category-tab" to="/services/history">Service history</Link>
+          <Link className="category-tab" to="/services/salary-history">Salary history</Link>
           <button type="button" className="category-tab" aria-pressed={activeTab === 'deals'} onClick={() => setActiveTab('deals')}>My Deals</button>
           <button type="button" className="category-tab" aria-pressed={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')}>Dashboard</button>
         </div>
@@ -325,6 +331,8 @@ export default function ListingsPage({ directory = false, user }) {
                 <div className="owner-shop-actions">
                   <Link className="category-tab" to={`/businesses/${item.id}`} state={{ source: 'owner_workspace' }} onClick={() => trackShopClick(item.id, 'owner_workspace')}>View virtual shop</Link>
                   <Link className="category-tab" to={`/owner/dashboard?businessId=${item.id}`}>Dashboard</Link>
+                  <Link className="category-tab" to={`/payments?view=business&businessId=${item.id}`}>Business orders</Link>
+                  <Link className="category-tab" to={`/businesses/${item.id}/employees`}>See employee records</Link>
                   {!item.is_verified && <Link className="category-tab" to={`/verification/${item.id}`}>{item.verification_pending ? 'View progress' : 'Verify Business'}</Link>}
                   {!item.verification_pending && <button type="button" className="category-tab" onClick={() => startEditBusiness(item)}>Edit profile</button>}
                 </div>
@@ -368,7 +376,10 @@ export default function ListingsPage({ directory = false, user }) {
               <button type="button" className="category-tab" onClick={() => setEditing(false)}>Cancel</button>
             </div>
           </form>
-          <Suspense fallback={<p role="status">Loading staff…</p>}><ServicePeople businessId={business.id} category={business.category} isOwner canManage /></Suspense>
+          <Suspense fallback={<p role="status">Loading staff…</p>}>
+            <ServicePeople key={business.id} businessId={business.id} category={business.category}
+              ownerEmail={user.email} isOwner canManage />
+          </Suspense>
         </>}
         {!directory && (!business || creatingBusiness) ? (
           <form id="create-business-section" className="listing-form business-form create-business-form" onSubmit={createBusiness}>
@@ -376,6 +387,10 @@ export default function ListingsPage({ directory = false, user }) {
             <label><span className="required-label">Business name</span><input required minLength="2" maxLength="160" value={businessForm.name} onChange={(event) => setBusinessForm({ ...businessForm, name: event.target.value })} /></label>
             <label><span className="required-label">Category</span><input required list="business-categories" placeholder="Choose or enter a category" maxLength="100" value={businessForm.category} onFocus={() => setPopularCategories(topCategories())} onBlur={() => rememberCategory(businessForm.category)} onChange={(event) => setBusinessForm({ ...businessForm, category: event.target.value })} /><datalist id="business-categories">{[...new Set([...categoryOptions, ...popularCategories])].map((category) => <option key={category} value={category} />)}</datalist>{popularCategories.map((category) => <button type="button" className="category-tab" key={category} onClick={() => setBusinessForm({ ...businessForm, category })}>{category}</button>)}</label>
             <div className="field-wide service-create-fields"><label><span>Service person required?</span><select value={businessForm.servicePersonRequired ? 'yes' : 'no'} onChange={(event) => { const required = event.target.value === 'yes'; setBusinessForm({ ...businessForm, servicePersonRequired: required, seatCount: required ? (businessForm.seatCount || 1) : 0, serviceName: /salon|saloon|haircut/i.test(businessForm.category) ? 'Hair Dresser' : businessForm.serviceName }); }}><option value="no">No</option><option value="yes">Yes</option></select></label>{businessForm.servicePersonRequired && <><label><span className="required-label">Service name / call-name</span><input required placeholder="e.g. Hair Dresser" value={businessForm.serviceName} onChange={(event) => setBusinessForm({ ...businessForm, serviceName: event.target.value })} /></label><label><span className="required-label">Shop seats</span><input required type="number" min="1" max="100" value={businessForm.seatCount || 1} onChange={(event) => setBusinessForm({ ...businessForm, seatCount: Number(event.target.value) })} /></label><label>Service person's account email (optional)<input type="email" value={businessForm.servicePersonEmail || ''} onChange={(event) => setBusinessForm({ ...businessForm, servicePersonEmail: event.target.value })} /></label></>}</div>
+            {businessForm.servicePersonRequired && businessForm.servicePersonEmail && <label>Base rate (৳ / hour)
+              <input type="number" required min="0" max="9999999999.99" step="0.01" value={businessForm.hourlyWage ?? ''}
+                onChange={event => setBusinessForm({ ...businessForm, hourlyWage: event.target.value })} />
+            </label>}
             <label><span className="required-label">District</span><select required value={businessForm.city} onChange={(event) => setBusinessForm({ ...businessForm, city: event.target.value })}><option value="">Select a district</option>{districts.map((district) => <option key={district} value={district}>{district}</option>)}</select></label>
             <label><span className="required-label">Address</span><input required pattern=".*\S.*" value={businessForm.address} maxLength="500" onChange={(event) => setBusinessForm({ ...businessForm, address: event.target.value })} /></label>
             <BusinessLocationPicker location={businessForm.location} invalid={pinMissing && !businessForm.location} onChange={location => { setPinMissing(false); setBusinessForm(current => ({ ...current, location })); }} />

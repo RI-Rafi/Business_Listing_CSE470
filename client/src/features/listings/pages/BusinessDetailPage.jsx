@@ -11,6 +11,7 @@ import {
   trackWebsiteView,
 } from '../../../api/analytics.js';
 import MarketInventory from '../../individual-listings/components/MarketInventory.jsx';
+import { AddToCart } from '../../payments/Cart.jsx';
 import ServicePeople from '../../services/components/ServicePeople.jsx';
 import ProductPhotoGallery, { InspectItemButton, ItemThumbnail } from '../components/ProductPhotoGallery.jsx';
 import ItemHoverMenu from '../components/ItemHoverMenu.jsx';
@@ -293,6 +294,7 @@ function VirtualShop({ businessId, user }) {
                     <div className="product-request-controls">
                       <label>Quantity<input type="number" min="1" step="1" value={requestQuantities[p.id] || 1} onChange={(event) => setRequestQuantities((current) => ({ ...current, [p.id]: event.target.value }))} /></label>
                       <button type="button" className="button button-small" onClick={() => requestProduct(p)}>Request item</button>
+                      <AddToCart product={p} quantity={requestQuantities[p.id]} businessId={business.id} businessName={business.name} />
                     </div>
                   )}
                 </article>

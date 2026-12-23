@@ -14,6 +14,7 @@ import verificationRouter from '../modules/verification/owner.routes.js';
 import verificationAdminRouter from '../modules/verification/admin.routes.js';
 import remindersRouter from '../modules/reminders/reminders.routes.js';
 import assistantRouter from '../modules/assistant/assistant.routes.js';
+import paymentsRouter from '../modules/payments/payments.routes.js';
 
 const router = Router();
 
@@ -31,6 +32,7 @@ router.use('/subscriptions', subscriptionsRouter);
 router.use('/chat', chatRouter);
 router.use('/reminders', remindersRouter);
 router.use('/assistant', assistantRouter);
+router.use('/payments', paymentsRouter);
 router.use('/', servicePeopleRouter);
 
 export default router;

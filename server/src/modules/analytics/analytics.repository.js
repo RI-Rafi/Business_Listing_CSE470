@@ -121,9 +121,9 @@ export async function fetchTrendingCandidates({ window = '30d', category = '', a
        ),
        order_stats AS (
          SELECT o.business_id,
-                COUNT(*) FILTER (WHERE o.status <> 'cancelled')::int AS orders_count,
+                COUNT(*) FILTER (WHERE o.status NOT IN ('cancelled', 'pending'))::int AS orders_count,
                 COUNT(*) FILTER (WHERE o.status = 'delivered')::int AS delivered_orders_count,
-                COALESCE(SUM(oit.total_units) FILTER (WHERE o.status <> 'cancelled'), 0)::int AS order_units
+                COALESCE(SUM(oit.total_units) FILTER (WHERE o.status NOT IN ('cancelled', 'pending')), 0)::int AS order_units
          FROM orders o
          LEFT JOIN order_item_totals oit ON oit.order_id = o.id
          CROSS JOIN cutoff c

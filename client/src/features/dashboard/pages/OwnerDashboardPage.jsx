@@ -40,6 +40,7 @@ function formatSource(source) {
     market_bulk: 'Bulk restock',
     market_edit: 'Market edit',
     item_request_fulfilled: 'Order fulfilled',
+    checkout: 'Checkout',
     baseline: 'Baseline',
   };
   return map[source] || source;

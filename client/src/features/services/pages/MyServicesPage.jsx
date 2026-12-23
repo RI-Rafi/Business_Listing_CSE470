@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
 import useServiceAvailability, { acceptanceSeconds, isPendingBooking } from '../useServiceAvailability.js';
+import WorkControls from '../components/WorkControls.jsx';
 
 export default function MyServicesPage() {
   const { people: assignments, clock, load, loadError } = useServiceAvailability('/service-people/mine', 5000);
@@ -14,10 +15,14 @@ export default function MyServicesPage() {
     await load();
   }
   return (
-    <section className="page-section">
+    <section className="work-page">
       <p className="eyebrow">Service workspace</p>
       <h1>My Services</h1>
-      <p>Businesses that have assigned you as a service person.</p>
+      <div className="work-actions">
+        <Link className="button button-small" to="/services/history">My service history</Link>
+        <Link className="text-link" to="/listings">Profile</Link>
+      </div>
+      <p>Manage invitations, track your time at the store and accept bookings.</p>
       {(error || loadError) && <p className="form-error" role="alert">{error || loadError}</p>}
       {assignments.length === 0 ? <p>No service assignments yet.</p> : (
         <div className="directory-grid">
@@ -26,17 +31,18 @@ export default function MyServicesPage() {
             const seconds = pending ? acceptanceSeconds(item, clock) : 0;
             const status = pending ? (seconds ? 'Awaiting acceptance' : 'Checking availability…')
               : item.status === 'booked' ? 'Booking accepted'
-              : item.status === 'pending' ? 'Invitation pending' : item.status;
+              : item.status === 'pending' ? 'Invitation pending' : !item.accepted_at ? 'Invitation declined' : item.status;
             return (
-              <article className="directory-card" key={item.id}>
+              <article className="work-panel" key={item.id}>
                 <h2>{item.business_name}</h2>
                 <p>{item.service_name}{item.seat_number ? ` · Seat ${item.seat_number}` : ''}</p>
-                <p>Status: <strong>{status}</strong>
+                <p><strong>{status}</strong>
                   {seconds > 0 && <strong className="booking-count-badge">1</strong>}
                 </p>
                 {seconds > 0 && <small>Accept within {seconds} seconds</small>}
-                {!item.accepted_at && <button className="button button-small" onClick={() => accept(item.id)}>Accept invitation</button>}
-                <p><Link className="button button-small" to={`/businesses/${item.business_id}#service-people`}>Appointed Shop</Link></p>
+                {item.status === 'pending' && <button className="button button-small" onClick={() => accept(item.id)}>Accept invitation</button>}
+                {item.accepted_at && <WorkControls person={item} clock={clock} reload={load} />}
+                <p><Link className="text-link" to={`/businesses/${item.business_id}#service-people`}>View shop</Link></p>
               </article>
             );
           })}
