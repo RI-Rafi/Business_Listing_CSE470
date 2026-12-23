@@ -19,7 +19,7 @@ test('unaccepted bookings expire globally and seats can be rebooked immediately'
     await pool.end();
   });
   await db.query('BEGIN; SET LOCAL search_path = pg_temp');
-  for (const table of ['businesses', 'business_service_people', 'notifications', 'users']) {
+  for (const table of ['businesses', 'business_service_people', 'notifications', 'users', 'user_activities']) {
     await db.query(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING ALL)`);
   }
   const customer = randomUUID();
@@ -80,7 +80,14 @@ test('unaccepted bookings expire globally and seats can be rebooked immediately'
   const calls = t.mock.method(pool, 'query', (sql, params) => db.query(sql, params));
   const read = async (handler, req) => {
     let result;
-    await handler(req, { json: value => { result = value; } }, error => { throw error; });
+    await handler(req, {
+      set(name, value) {
+        assert.equal(name, 'Cache-Control');
+        assert.match(value, /private.*no-store/);
+        return this;
+      },
+      json: value => { result = value; },
+    }, error => { throw error; });
     return result;
   };
   const publicShop = { params: { businessId: shop } };

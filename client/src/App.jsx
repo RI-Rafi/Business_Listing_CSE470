@@ -23,6 +23,7 @@ const DealsPage = lazy(() => import('./features/deals/pages/DealsPage.jsx'));
 const OwnerDealsPage = lazy(() => import('./features/deals/pages/OwnerDealsPage.jsx'));
 const TrashPage = lazy(() => import('./features/notifications/pages/TrashPage.jsx'));
 const NotificationBell = lazy(() => import('./features/notifications/components/NotificationBell.jsx'));
+const ServiceHistoryPage = lazy(() => import('./features/services/pages/ServiceHistoryPage.jsx'));
 const MyServicesPage = lazy(() => import('./features/services/pages/MyServicesPage.jsx'));
 const FeatureRequestsPage = lazy(() => import('./features/feature-requests/FeatureRequestsPage.jsx'));
 const VerificationPage = lazy(() => import('./features/verification/VerificationPage.jsx'));
@@ -136,7 +137,7 @@ export default function App() {
   const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
   const appLocation = useLocation();
-  const paymentPage = page => (
+  const protectedPage = page => (
     <ProtectedFeature user={user} loading={loading} from={appLocation.pathname + appLocation.search}>
       {page}
     </ProtectedFeature>
@@ -191,6 +192,9 @@ export default function App() {
           <Route path="/login" element={<AuthPage onAuthenticated={authenticated} />} />
           <Route path="/register" element={<AuthPage onAuthenticated={authenticated} register />} />
           <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
+          <Route path="/services/history" element={protectedPage(<ServiceHistoryPage key="mine" />)} />
+          <Route path="/businesses/:businessId/employees" element={protectedPage(<ServiceHistoryPage key={appLocation.pathname} />)} />
+          <Route path="/experience/:id" element={<ServiceHistoryPage key={appLocation.pathname} />} />
           <Route path="/services" element={<ProtectedFeature user={user} loading={loading} from="/services"><MyServicesPage /></ProtectedFeature>} />
           <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />
           <Route path="/businesses/:businessId" element={<BusinessDetailPage user={user} />} />
@@ -216,13 +220,13 @@ export default function App() {
           <Route path="/trending" element={<TrendingPage />} />
           <Route path="/assistant" element={<AssistantPage user={user} />} />
           <Route path="/reminders" element={<ProtectedFeature user={user} loading={loading} from="/reminders"><RemindersPage /></ProtectedFeature>} />
-          <Route path="/cart" element={paymentPage(<CartPage />)} />
-          <Route path="/cart/:businessId/checkout" element={paymentPage(<CheckoutPage key={appLocation.pathname} user={user} />)} />
+          <Route path="/cart" element={protectedPage(<CartPage />)} />
+          <Route path="/cart/:businessId/checkout" element={protectedPage(<CheckoutPage key={appLocation.pathname} user={user} />)} />
           <Route path="/checkout/:productId" element={<Navigate to="/cart" replace />} />
-          <Route path="/payments" element={paymentPage(<PaymentHistory key={appLocation.search} user={user} />)} />
-          <Route path="/admin/transactions" element={paymentPage(user?.role === 'admin' ? <PaymentHistory key="admin" user={user} admin /> : <Navigate to="/payments" replace />)} />
-          <Route path="/payments/:id/invoice" element={paymentPage(<PaymentDetail key={appLocation.pathname} />)} />
-          <Route path="/payment/:result" element={paymentPage(<PaymentDetail key={appLocation.search} />)} />
+          <Route path="/payments" element={protectedPage(<PaymentHistory key={appLocation.search} user={user} />)} />
+          <Route path="/admin/transactions" element={protectedPage(user?.role === 'admin' ? <PaymentHistory key="admin" user={user} admin /> : <Navigate to="/payments" replace />)} />
+          <Route path="/payments/:id/invoice" element={protectedPage(<PaymentDetail key={appLocation.pathname} />)} />
+          <Route path="/payment/:result" element={protectedPage(<PaymentDetail key={appLocation.search} />)} />
 
           {/* SAF-1: Map Search */}
           <Route path="/map" element={<MapPage />} />

@@ -27,6 +27,23 @@ Create an owner account at `/register`, then sign in to open `/listings`. The li
 
 The supplied Neon connection is stored only in the ignored `server/.env`. For another machine, copy `server/.env.example` to `server/.env`, then set `DATABASE_URL` and a strong `JWT_SECRET`.
 
+## Service history and salary
+
+Run `npm run db:migrate` to apply `020_service_history.sql`. This feature needs no paid services. It calculates salary in BDT. It does not transfer money.
+
+1. **Owner** — Open **Profile → Edit profile** on the business card. Set the service seat limit, then invite an account by email, choose a seat and enter the hourly rate. A new business can also set a rate with its first invitation.
+2. **Employee** — Accept the invitation in **Services** or through notifications. Use **Clock in at store** or **Selling products** to record work. Use **Clock out** for a break or when leaving, even if the browser will be closed. Availability alone is unpaid.
+3. **Bookings** — Accept a booking and press **Customer present** to start the timer. Press **Completed** or let it expire. The customer timer pauses any store or sales clock and that clock resumes at completion. Only one business can count a person's time at once.
+4. **Profile → Service history** shows assignments, work hours and daily entries. Each assignment starts private. Turning on its public history adds a link at the shop showing completed service dates and durations, plus total experience. Pay, phone numbers, customer identities and precise shift times are excluded. Switch off sharing to disable the link. A downloaded PNG stays with whoever received it.
+5. **Share card** uses the device share sheet when available. **Download PNG** saves the same experience summary for upload to social media. Both work without publishing the history.
+6. **Owner → Profile → See employee records** opens that business's staff list. Choose a person by name or email, then a monthly card and a date. The current and previous months are always shown, with older months when there is recorded work. Refresh for a new calculation while a clock is running. Rate changes apply to future work after clock-out.
+
+### How the salary is calculated
+
+The database records a single time period for each activity and saves the rate with it. `server/src/modules/service-people/work-report.js` splits time at midnight in Dhaka. Daily pay is the sum of each period's hourly rate multiplied by its worked seconds divided by 3,600, rounded once to the nearest poisha. Monthly pay is the sum of daily pay. Earlier records use the minutes and rate already saved. For example, 45 minutes at the store plus 15 minutes serving a customer at ৳120 per hour earns ৳120.
+
+The integration test uses temporary tables and rolls back its example shifts. Set `$env:SERVICE_HISTORY_TEST_DB='1'` before running `npm.cmd test` to include it.
+
 ## Payments
 
 Run `npm run db:migrate` to install migrations 018 and 019, then `npm run dev`. The local demo requires no payment account or SDK.

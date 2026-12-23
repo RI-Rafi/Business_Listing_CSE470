@@ -180,7 +180,7 @@ export async function fetchOwnerDashboard({
        daily_sessions AS (
          SELECT ws.started_at::date AS day, COUNT(*)::int AS cnt
          FROM service_person_work_sessions ws
-         WHERE ws.business_id = ANY($1::uuid[])
+         WHERE ws.business_id = ANY($1::uuid[]) AND ws.work_type='service'
            AND ws.started_at::date >= CURRENT_DATE - ($2::int - 1)
          GROUP BY ws.started_at::date
        )
@@ -274,7 +274,7 @@ export async function fetchOwnerDashboard({
        FROM service_person_work_sessions ws
        JOIN businesses b ON b.id = ws.business_id
        LEFT JOIN users sp_user ON sp_user.id = ws.service_person_user_id
-       WHERE ws.business_id = ANY($1::uuid[])
+       WHERE ws.business_id = ANY($1::uuid[]) AND ws.work_type='service'
        ORDER BY ws.ended_at DESC
        LIMIT 10`,
       [targetIds],

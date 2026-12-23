@@ -1,19 +1,44 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import useServiceAvailability, { acceptanceSeconds, isPendingBooking } from '../useServiceAvailability.js';
 import { apiRequest } from '../../../api/http.js';
+import WorkControls from './WorkControls.jsx';
 
-function secondsRemaining(person, clock) { return Math.max(0, Math.ceil((new Date(person.status_until).getTime() - clock) / 1000)); }
 const statusText = { available: 'Available', booked: 'Booking…', busy: 'Busy', absent: 'Not present', break: 'On break', pending: 'Invitation pending' };
+
 export default function ServicePeople({ businessId, category, isOwner, canManage = false }) {
-  const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [form, setForm] = useState({ serviceName: /salon|saloon|haircut/i.test(category) ? 'Hair Dresser' : '', email: '', seatNumber: '', serviceDurationMinutes: 20, hourlyWage: 0 });
-  const [settings, setSettings] = useState({ required: false, seatCount: 0 }); const [stats, setStats] = useState(null); const [statsSaved, setStatsSaved] = useState(false); const [wageDraft, setWageDraft] = useState({}); const [durations, setDurations] = useState({});
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [form, setForm] = useState({
+    serviceName: /salon|saloon|haircut/i.test(category) ? 'Hair Dresser' : '',
+    email: '', seatNumber: '', serviceDurationMinutes: 20, hourlyWage: 0,
+  });
+  const [current, setCurrent] = useState({ required: false, seatCount: 0 });
+  const [draft, setSettings] = useState(null);
+  const settings = draft || current;
   const { people, clock, load, loadError } = useServiceAvailability(
-    `/businesses/${businessId}/service-people`, 3000, isOwner ? setSettings : undefined,
+    `/businesses/${businessId}/service-people`, 3000, isOwner ? setCurrent : undefined,
   );
-  async function showStats(person) { try { setStatsSaved(false); setStats({...await apiRequest(`/businesses/${businessId}/service-people/${person.id}/statistics`),personId:person.id}); } catch (e) { setError(e.message); } }
-  async function saveWage() { try { await apiRequest(`/businesses/${businessId}/service-people/${stats.personId}/wage`,{method:'PATCH',body:JSON.stringify({hourlyWage:Number(stats.hourlyWage)})}); const latest=await apiRequest(`/businesses/${businessId}/service-people/${stats.personId}/statistics`); setStats({...latest,personId:stats.personId}); setStatsSaved(true); await load(); } catch (e) { setError(e.message); } }
-  async function act(path, method = 'POST', body) { setError(''); setNotice(''); try { await apiRequest(path, { method, body: body ? JSON.stringify(body) : undefined }); await load(); } catch (e) { setError(e.message); await load(); } }
-  return <section id="service-people" className="service-people"><h2>Service people</h2><p>Check staff availability and reserve a service.</p>{(error || loadError) && <p className="form-error" role="alert">{error || loadError}</p>}
+  const records = `/businesses/${businessId}/employees`;
+
+  async function act(path, method = 'POST', body) {
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(path, { method, body: body ? JSON.stringify(body) : undefined });
+      if (method === 'PUT') {
+        setSettings(null);
+        setNotice('Service settings saved.');
+      }
+    } catch (e) { setError(e.message); }
+    await load();
+  }
+
+  return <section id="service-people" className="service-people">
+    <h2>Service people</h2>
+    <p>Check staff availability and reserve a service.</p>
+    {isOwner && <Link className="text-link" to={records}>See employee records →</Link>}
+    {(error || loadError) && <p className="form-error" role="alert">{error || loadError}</p>}
     {notice && <p className="form-success" role="status">{notice}</p>}
     {people.map(person => {
       const pending = isPendingBooking(person);
@@ -28,12 +53,28 @@ export default function ServicePeople({ businessId, category, isOwner, canManage
           {seconds > 0 && <small>Accept within {seconds} seconds</small>}
           {isOwner && person.email && <small>{person.email}</small>}
         </div>
-        {person.status === 'available' && !isOwner && !person.is_self && <button className="button button-small" onClick={() => act(`/service-people/${person.id}/book`)}>Book service</button>}
-        {person.is_self && seconds > 0 && <button className="button button-small" onClick={() => act(`/service-people/${person.id}/booking/accept`)}>Accept booking</button>}
-        {person.is_self && person.status === 'booked' && person.booking_accepted_at && <button className="button button-small" onClick={() => act(`/service-people/${person.id}/status`, 'PATCH', {status:'present',minutes:person.service_duration_minutes||20})}>Customer present</button>}{person.is_self && person.status === 'busy' && <div className="service-timer"><button type="button" aria-label="Reduce timer by 2 minutes" onClick={() => { const seconds=secondsRemaining(person,clock); const next=Math.max(0,Math.ceil(seconds/60)-2); act(`/service-people/${person.id}/status`,'PATCH',next===0?{status:'available'}:{status:'present',remainingSeconds:Math.max(1,seconds-120)}); }}>&minus;</button><strong className="service-timer-display">{String(Math.floor(secondsRemaining(person,clock)/60)).padStart(2,'0')}:{String(secondsRemaining(person,clock)%60).padStart(2,'0')}</strong><button type="button" aria-label="Add 2 minutes" onClick={() => act(`/service-people/${person.id}/status`,'PATCH',{status:'present',remainingSeconds:secondsRemaining(person,clock)+120})}>+</button><label className="service-timer-manual">Minutes<input type="number" min="1" max="480" value={durations[person.id] ?? person.service_duration_minutes ?? 20} onChange={(e)=>setDurations({...durations,[person.id]:e.target.value})}/></label><button type="button" className="category-tab" onClick={()=>act(`/service-people/${person.id}/status`,'PATCH',{status:'present',minutes:durations[person.id]||person.service_duration_minutes||20})}>Set timer</button><button type="button" className="category-tab" onClick={()=>act(`/service-people/${person.id}/status`,'PATCH',{status:'available'})}>Completed</button></div>}{isOwner && <div className="service-owner-actions"><button type="button" className="category-tab" onClick={()=>showStats(person)}>Statistics</button><button type="button" className="category-tab" onClick={async()=>{if(window.confirm(`Remove ${person.name} from this seat?`)){await act(`/businesses/${businessId}/service-people/${person.id}`,'DELETE');}}}>Remove from seat</button></div>}</article>;
+        {person.history_public && <Link className="text-link" to={`/experience/${person.id}`}>Service history →</Link>}
+        {person.status === 'available' && !isOwner && !person.is_self &&
+          <button className="button button-small" onClick={() => act(`/service-people/${person.id}/book`)}>Book service</button>}
+        {person.is_self && person.status !== 'pending' && <WorkControls person={person} clock={clock} reload={load} />}
+        {isOwner && <div className="service-owner-actions">
+          {person.status !== 'pending' && <Link className="category-tab" to={records + '?person=' + person.id}>Employee record</Link>}
+          <button type="button" className="category-tab" onClick={() => {
+            if (window.confirm(`Remove ${person.name} from this seat?`)) act(`/businesses/${businessId}/service-people/${person.id}`, 'DELETE');
+          }}>Remove from seat</button>
+        </div>}
+      </article>;
     })}
-    {canManage && <form className="service-person-config" onSubmit={async(e)=>{e.preventDefault();setError('');setNotice('');try{await apiRequest(`/businesses/${businessId}/service-people`,{method:'POST',body:JSON.stringify({...form,seatNumber:Number(form.seatNumber)})});setNotice('Invitation sent successfully.');setForm({...form,email:'',seatNumber:''});await load();}catch(err){setError(err.message);}}}><h3>Appoint service person</h3><label>Service name<input required value={form.serviceName} onChange={(e)=>setForm({...form,serviceName:e.target.value})}/></label><label>Business Listing account email<input required type="email" value={form.email} onChange={(e)=>setForm({...form,email:e.target.value})}/></label><label>Default service duration (minutes)<input type="number" min="1" max="480" value={form.serviceDurationMinutes} onChange={(e)=>setForm({...form,serviceDurationMinutes:Number(e.target.value)})}/></label><label>Wage per hour<input type="number" min="0" step="0.01" value={form.hourlyWage} onChange={(e)=>setForm({...form,hourlyWage:Number(e.target.value)})}/></label><fieldset className="service-seat-picker"><legend>Appoint service person’s seat</legend><div>{Array.from({length:Number(settings.seatCount)||0},(_,i)=>i+1).map((seat)=>{const assigned=people.some((person)=>Number(person.seat_number)===seat && person.email?.toLowerCase()!==form.email.trim().toLowerCase());return <button type="button" key={seat} className="category-tab" aria-pressed={Number(form.seatNumber)===seat} disabled={assigned} onClick={()=>setForm({...form,seatNumber:String(seat)})}>Seat {seat}{assigned?' · assigned':''}</button>;})}</div>{!settings.seatCount && <small>Set the seat limit below before appointing staff.</small>}</fieldset><button className="button button-small" disabled={!form.seatNumber}>Send invitation</button></form>}
-    {stats && <div className="service-stats-backdrop" role="presentation" onMouseDown={(e)=>{if(e.target===e.currentTarget)setStats(null);}}><section className="service-stats-modal" role="dialog" aria-modal="true" aria-label="Monthly service statistics"><button type="button" className="service-stats-close" onClick={()=>setStats(null)}>Close</button><p className="eyebrow">This month</p><h3>Monthly Wage: BDT (Taka) {Number(stats.monthlyWage||0).toFixed(2)}</h3><p>Total work: {Math.floor(stats.totalMinutes/60)} hr {stats.totalMinutes%60} min</p><label>Wage per hour<input type="number" min="0" step="0.01" value={stats.hourlyWage} onChange={(e)=>setStats({...stats,hourlyWage:e.target.value})}/></label><button type="button" className="button button-small" onClick={saveWage}>Save hourly wage</button>{statsSaved && <p className="form-success" role="status">Wages updated.</p>}{stats.data.length?stats.data.map((row,index)=><article className="service-stats-row" key={`${row.started_at}-${index}`}><div><strong>{row.customer_name}</strong><small>{new Date(row.started_at).toLocaleString()}</small></div><span>{row.worked_minutes} min</span><strong>BDT {Number(row.wage).toFixed(2)}</strong></article>):<p>No completed services this month.</p>}</section></div>}
-    {canManage && <div className="service-person-config"><h3>Service availability settings</h3><label><input type="checkbox" checked={settings.required} onChange={(e)=>setSettings({...settings,required:e.target.checked})}/> Service person required</label><label>Maximum service person seats<input type="number" min={settings.required?1:0} max="100" value={settings.seatCount} onChange={(e)=>setSettings({...settings,seatCount:e.target.value})}/></label><button className="button button-small" onClick={()=>act(`/businesses/${businessId}/service-people/config`,'PUT',settings)}>Save settings</button></div>}
+    {canManage && <form className="service-person-config" onSubmit={async(e)=>{e.preventDefault();setError('');setNotice('');try{await apiRequest(`/businesses/${businessId}/service-people`,{method:'POST',body:JSON.stringify({...form,seatNumber:Number(form.seatNumber)})});setNotice('Invitation sent successfully.');setForm({...form,email:'',seatNumber:''});await load();}catch(err){setError(err.message);}}}><h3>Appoint service person</h3>
+      <label>Service name<input required value={form.serviceName} onChange={(e)=>setForm({...form,serviceName:e.target.value})}/></label>
+      <label>Business Listing account email<input required type="email" value={form.email} onChange={(e)=>setForm({...form,email:e.target.value})}/></label>
+      <label>Default service duration (minutes)<input type="number" min="1" max="480" value={form.serviceDurationMinutes} onChange={(e)=>setForm({...form,serviceDurationMinutes:Number(e.target.value)})}/></label>
+      <label>Base rate (৳ / hour)<input required type="number" max="9999999999.99" min="0" step="0.01" value={form.hourlyWage} onChange={(e)=>setForm({...form,hourlyWage:e.target.value})}/></label>
+      <fieldset className="service-seat-picker"><legend>Appoint service person’s seat</legend><div>{Array.from({length:Number(settings.seatCount)||0},(_,i)=>i+1).map((seat)=>{const assigned=people.some((person)=>Number(person.seat_number)===seat && person.email?.toLowerCase()!==form.email.trim().toLowerCase());return <button type="button" key={seat} className="category-tab" aria-pressed={Number(form.seatNumber)===seat} disabled={assigned} onClick={()=>setForm({...form,seatNumber:String(seat)})}>Seat {seat}{assigned?' · assigned':''}</button>;})}</div>{!settings.seatCount && <small>Set the seat limit below before appointing staff.</small>}</fieldset>
+      <button className="button button-small" disabled={!form.seatNumber}>Send invitation</button></form>}
+    {canManage && <div className="service-person-config"><h3>Service availability settings</h3>
+      <label><input type="checkbox" checked={settings.required} onChange={(e)=>setSettings({...settings,required:e.target.checked})}/> Service person required</label>
+      <label>Maximum service person seats<input type="number" min={settings.required?1:0} max="100" value={settings.seatCount} onChange={(e)=>setSettings({...settings,seatCount:e.target.value})}/></label>
+      <button className="button button-small" onClick={()=>act(`/businesses/${businessId}/service-people/config`,'PUT',settings)}>Save settings</button></div>}
   </section>;
 }
