@@ -27,6 +27,16 @@ Create an owner account at `/register`, then sign in to open `/listings`. The li
 
 The supplied Neon connection is stored only in the ignored `server/.env`. For another machine, copy `server/.env.example` to `server/.env`, then set `DATABASE_URL` and a strong `JWT_SECRET`.
 
+## Account passwords
+
+Run the database migrations before starting the updated API. Migration 022 adds the recovery and session state table. Existing accounts start at session version zero. Configure the existing Gmail sender as described below. Keep control of each account’s registered mailbox, including the administrator mailbox.
+
+* After one failed sign-in, choose **Forgot password?** under the password field. Check the displayed address and choose **Send code**. To correct the address, return to sign-in. Only the account’s stored sign-in email can receive a code. Business verification emails are separate.
+* Enter the latest six-digit code and the new password twice. Codes last ten minutes and allow five attempts. You can request a new code after one minute, up to five sends per hour per account. After a reset, sign in again.
+* While signed in, use **Profile → Edit profile → Change password**. Enter the new password twice. Your current session authorizes this action without an email code or old password. This browser stays signed in. Both password flows invalidate previous tokens and outstanding codes.
+
+Run `node --test server/test/password-recovery.test.js` from the project root to exercise recovery against an in-memory PostgreSQL database and simulated Gmail.
+
 ## Business photo previews
 
 Run `npm run db:migrate` when updating an existing installation. Migration 014 adds a WebP preview column. The migration command fills missing previews for existing uploads and keeps the original photos. New uploads get a preview when saved. Published shops use versioned image URLs with a one-day browser cache. Private previews travel with the authorized shop response.

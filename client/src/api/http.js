@@ -46,7 +46,9 @@ async function request(path, options, token) {
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw Object.assign(new Error(body?.message ?? 'The request could not be completed.'), { status: response.status });
+    const error = Object.assign(new Error(body?.message ?? 'The request could not be completed.'), { status: response.status });
+    if (path === '/auth/login' && response.status === 401) error.recoveryTicket = body?.recoveryTicket;
+    throw error;
   }
 
   return body;

@@ -1,4 +1,4 @@
-import jwt from 'jsonwebtoken';
+import { readSession } from '../auth/session.js';
 import { Server } from 'socket.io';
 import { env } from '../../config/env.js';
 
@@ -6,9 +6,10 @@ let sockets;
 
 export function attachNotificationSocket(server) {
   sockets = new Server(server, { transports: ['websocket'], cors: { origin: env.CLIENT_URL } });
-  sockets.use((socket, next) => {
+  sockets.use(async (socket, next) => {
     try {
-      socket.data.session = jwt.verify(socket.handshake.auth.token, env.JWT_SECRET);
+      socket.data.session = await readSession(socket.handshake.auth.token);
+      if (!socket.data.session) return next(new Error('Please sign in to receive notifications.'));
       next();
     } catch {
       next(new Error('Please sign in to receive notifications.'));
@@ -25,6 +26,10 @@ export function attachNotificationSocket(server) {
 
 export function inboxChanged(userId) {
   sockets?.to(`inbox:${userId}`).emit('inbox-changed');
+}
+
+export function disconnectSessions(userId) {
+  sockets?.in(`inbox:${userId}`).disconnectSockets(true);
 }
 
 export function featureRequestsChanged(userId) {

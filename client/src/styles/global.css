@@ -61,6 +61,26 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
 .auth-submit { margin-top: .25rem; width: 100%; }
 .auth-switch { color: var(--muted); font-size: .92rem; margin: .15rem 0 0; text-align: center; }
 .auth-switch a { color: var(--blue); font-weight: 700; }
+.password-link { background: none; border: 0; color: var(--blue); cursor: pointer; font: inherit; font-size: .9rem; font-weight: 700; padding: .25rem 0; }
+.auth-card > .password-link { justify-self: end; margin-top: -.8rem; }
+.password-link:hover { text-decoration: underline; }
+.password-link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+.password-actions { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.recovery-card > p { line-height: 1.5; margin: 0; }
+.recovery-address { display: block; overflow-wrap: anywhere; color: var(--ink); margin-top: .3rem; }
+.recovery-card input[name="code"] { letter-spacing: .35em; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .app-shell:has(.recovery-card, .profile-password) .trending-fab { display: none; }
+  .auth-wrap:has(.recovery-card) { align-content: start; gap: 1.25rem; }
+  .auth-wrap:has(.recovery-card) .auth-intro { display: none; }
+}
+.profile-password > div, .profile-password > p { grid-column: 1 / -1; }
+.profile-password h3 { margin: 0 0 .25rem; }
+.profile-password small { color: var(--muted); font-weight: 400; }
+.profile-password label { align-content: start; }
+.profile-password input { min-width: 0; }
+.profile-password > button { align-self: start; margin-top: 1.5rem; }
+@media (max-width: 700px) { .profile-password > button { margin-top: 0; } }
 .form-error, .form-success { border-radius: .65rem; font-size: .92rem; margin: 0; padding: .8rem 1rem; }
 .form-error { background: #fff0ef; color: #a52b2b; }
 .form-success { background: #e8f2ff; color: var(--blue); }

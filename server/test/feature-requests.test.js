@@ -42,6 +42,9 @@ const inbox = '/admin/feature-requests';
 const idea = { featureName: '  Weekly reports  ', description: 'Show sales by day.\nInclude totals.' };
 
 test('feature submission validation and main admin authorization', async t => {
+  t.mock.method(pool, 'query', async sql => ({
+    rows: [sql.includes('account_password_security') ? { version: 0 } : { email: 'other@example.com', role: 'admin' }],
+  }));
   const { api } = await setup(t);
   const user = randomUUID();
   const submit = `/businesses/${randomUUID()}/feature-requests`;
@@ -51,7 +54,6 @@ test('feature submission validation and main admin authorization', async t => {
     await api(user, submit, 'POST', { ...idea, ...fields }, 400);
   }
   await api(null, '/auth/register', 'POST', { fullName: 'Test', email: 'ADMIN@gmail.com', password: 'password' }, 409);
-  t.mock.method(pool, 'query', async () => ({ rows: [{ email: 'other@example.com', role: 'admin' }] }));
   await api(user, inbox, 'GET', undefined, 403);
   await api(user, `${inbox}/${randomUUID()}/status`, 'PATCH', { status: 'completed' }, 403);
   await api(user, `/admin/businesses/${randomUUID()}/suspend`, 'PATCH', undefined, 403);
@@ -66,7 +68,7 @@ test('owner submission, separate live badge, read receipt and directory removal'
   });
   // Only temporary tables are visible to these routes. Copy definitions, never user data.
   await db.query('BEGIN; SET LOCAL search_path = pg_temp');
-  for (const table of ['users', 'businesses', 'feature_requests', 'products', 'bookmarks', 'business_subscriptions', 'notifications']) {
+  for (const table of ['users', 'account_password_security', 'businesses', 'feature_requests', 'products', 'bookmarks', 'business_subscriptions', 'notifications']) {
     await db.query(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING ALL)`);
   }
   t.mock.method(pool, 'query', (sql, params) => db.query(sql, params));

@@ -1,16 +1,22 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { query } from '../../config/database.js';
-import { env } from '../../config/env.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { isMainAdmin, MAIN_ADMIN_EMAIL } from '../admin/main-admin.js';
+import passwordRoutes, { recoveryTicket } from './password.routes.js';
+import { signSession } from './session.js';
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
+router.use(passwordRoutes);
+const dummyPassword = bcrypt.hashSync('unused-login-comparison', 12);
 const credentialsSchema = z.object({
-  body: z.object({ email: z.string().trim().email().max(255), password: z.string().min(8).max(128) }),
+  body: z.object({ email: z.string().trim().email().max(255), password: z.string().min(1).max(128) }),
 });
 const registerSchema = z.object({
   body: z.object({
@@ -30,8 +36,7 @@ function publicUser(user) {
 }
 
 function issueSession(user) {
-  const token = jwt.sign({ sub: user.id, role: user.role }, env.JWT_SECRET, { expiresIn: '7d' });
-  return { token, user: publicUser(user) };
+  return { token: signSession(user), user: publicUser(user) };
 }
 
 router.post('/register', validate(registerSchema), async (request, response, next) => {
@@ -58,12 +63,16 @@ router.post('/login', validate(credentialsSchema), async (request, response, nex
   try {
     const { email, password } = request.validated.body;
     const result = await query(
-      'SELECT id, full_name, email, password_hash, role, is_active, phone, avatar_url FROM users WHERE email = LOWER($1)',
+      `SELECT u.id, u.full_name, u.email, u.password_hash, u.role, u.is_active, u.phone, u.avatar_url, s.session_version
+       FROM users u LEFT JOIN account_password_security s ON s.user_id=u.id WHERE u.email=LOWER($1)`,
       [email],
     );
     const user = result.rows[0];
-    if (!user || !user.is_active || !(await bcrypt.compare(password, user.password_hash))) {
-      return response.status(401).json({ message: 'Email or password is incorrect.' });
+    const valid = await bcrypt.compare(password, user?.password_hash ?? dummyPassword);
+    if (!user?.is_active || !valid) {
+      return response.status(401).json({
+        message: 'Email or password is incorrect.', recoveryTicket: recoveryTicket(email),
+      });
     }
     response.json(issueSession(user));
   } catch (error) {

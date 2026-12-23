@@ -24,7 +24,7 @@ test('private shop, Gmail challenge, evidence, admin review and publication', {
     }
   });
   await db.query('BEGIN; SET LOCAL search_path=pg_temp');
-  for (const table of ['users','businesses','business_verifications','business_verification_codes',
+  for (const table of ['users','account_password_security','businesses','business_verifications','business_verification_codes',
     'notifications','products','product_photos','bookmarks','business_subscriptions']) {
     await db.query(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING ALL)`);
   }

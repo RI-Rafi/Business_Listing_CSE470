@@ -1,9 +1,17 @@
 import { env } from '../../config/env.js';
 
-export async function sendGmailCode(email, code) {
+export function sendGmailCode(email, code) {
+  return sendCode(email, code, 'business verification');
+}
+
+export function sendPasswordResetCode(email, code) {
+  return sendCode(email, code, 'password reset');
+}
+
+async function sendCode(email, code, purpose) {
   const { GMAIL_CLIENT_ID: client_id, GMAIL_CLIENT_SECRET: client_secret, GMAIL_REFRESH_TOKEN: refresh_token } = env;
   if (!client_id || !client_secret || !refresh_token) {
-    throw Object.assign(new Error('Gmail delivery is not configured. Your shop is saved. Please contact the administrator.'), { status: 503 });
+    throw Object.assign(new Error('Gmail delivery is not configured. Please contact the administrator.'), { status: 503 });
   }
   try {
     const token = await fetch('https://oauth2.googleapis.com/token', {
@@ -14,9 +22,9 @@ export async function sendGmailCode(email, code) {
     const { access_token } = await token.json();
     if (!access_token) throw new Error();
     const mail = [
-      `To: ${email}`, 'Subject: Your Local Listing business verification code',
+      `To: ${email}`, `Subject: Your Local Listing ${purpose} code`,
       'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', '',
-      `Your Local Listing verification code is ${code}. It expires in 10 minutes.`,
+      `Your Local Listing ${purpose} code is ${code}. It expires in 10 minutes.`,
       'Do not share this code. If you did not request it, ignore this email.',
     ].join('\r\n');
     const result = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {

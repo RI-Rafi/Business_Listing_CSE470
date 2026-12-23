@@ -175,8 +175,8 @@ export default function App() {
         </section> :
         <Suspense fallback={<section className="page-section"><p>Loading page…</p></section>}><Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/login" element={<AuthPage onAuthenticated={authenticated} />} />
-          <Route path="/register" element={<AuthPage onAuthenticated={authenticated} register />} />
+          <Route path="/login" element={<AuthPage key="login" onAuthenticated={authenticated} />} />
+          <Route path="/register" element={<AuthPage key="register" onAuthenticated={authenticated} register />} />
           <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
           <Route path="/services" element={<ProtectedFeature user={user} loading={loading} from="/services"><MyServicesPage /></ProtectedFeature>} />
           <Route path="/businesses" element={<ProtectedListings user={user} loading={loading} directory />} />

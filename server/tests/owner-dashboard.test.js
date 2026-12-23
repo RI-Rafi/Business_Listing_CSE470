@@ -137,7 +137,12 @@ test('owner dashboard Zod schemas and controller enforce ownership and valid que
   assert.equal(missingHist.statusCode, 404);
 });
 
-test('Express owner dashboard routes require auth and reject invalid query params', async () => {
+test('Express owner dashboard routes require auth and reject invalid query params', async t => {
+  const { pool } = await import('../src/config/database.js');
+  t.mock.method(pool, 'query', async sql => {
+    assert.match(sql, /account_password_security/);
+    return { rows: [{ version: 0 }] };
+  });
   const server = app.listen(0);
   try {
     const { port } = server.address();

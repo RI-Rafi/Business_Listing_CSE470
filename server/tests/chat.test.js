@@ -152,7 +152,12 @@ test('chat controller opens item conversations, enforces membership, and sends m
   assert.deepEqual(unreadRes.body, { count: 3, hasConversations: true });
 });
 
-test('Express chat endpoints require auth and validate message input', async () => {
+test('Express chat endpoints require auth and validate message input', async t => {
+  const { pool } = await import('../src/config/database.js');
+  t.mock.method(pool, 'query', async sql => {
+    assert.match(sql, /account_password_security/);
+    return { rows: [{ version: 0 }] };
+  });
   const server = app.listen(0);
   try {
     const { port } = server.address();

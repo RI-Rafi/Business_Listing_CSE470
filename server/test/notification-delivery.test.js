@@ -13,6 +13,10 @@ const { attachNotificationSocket } = await import('../src/modules/notifications/
 const { withNotificationTransaction } = await import('../src/modules/notifications/notification.service.js');
 
 test('only committed changes wake the recipient, once per transaction', { timeout: 5000 }, async (t) => {
+  t.mock.method(pool, 'query', async sql => {
+    assert.match(sql, /account_password_security/);
+    return { rows: [{ version: 0 }] };
+  });
   const server = createServer();
   const sockets = attachNotificationSocket(server);
   t.after(() => sockets.close());

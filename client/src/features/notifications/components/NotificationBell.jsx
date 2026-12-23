@@ -26,8 +26,14 @@ export default function NotificationBell({ user, onFeatureChange }) {
       connection.on('feature-requests-changed', onFeatureChange);
       window.addEventListener('focus', onFeatureChange);
     }
+    function renew() {
+      connection.auth = { token: localStorage.getItem('local-listing-token') };
+      connection.disconnect().connect();
+    }
+    window.addEventListener('session-renewed', renew);
     connection.connect();
     return () => {
+      window.removeEventListener('session-renewed', renew);
       if (onFeatureChange) window.removeEventListener('focus', onFeatureChange);
       connection.disconnect();
       socket.current = null;

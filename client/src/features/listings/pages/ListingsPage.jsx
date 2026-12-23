@@ -9,6 +9,7 @@ import ListingPhoto from '../../bookmarks/components/ListingPhoto.jsx';
 import SubscribeButton from '../../subscriptions/SubscribeButton.jsx';
 import useSubscriberCounts from '../../subscriptions/useSubscriberCounts.js';
 import ShopNotificationForm from '../../notifications/components/ShopNotificationForm.jsx';
+import { ProfilePassword } from '../../auth/PasswordForms.jsx';
 
 const OwnerProductManager = lazy(() => import('../components/OwnerProductManager.jsx'));
 const OwnerDealsPage = lazy(() => import('../../deals/pages/OwnerDealsPage.jsx'));
@@ -300,6 +301,7 @@ export default function ListingsPage({ directory = false, user }) {
           <div className="owner-profile-info">{profile.avatarUrl ? <img src={profile.avatarUrl} alt="Profile" /> : <span className="owner-profile-placeholder">{profile.fullName.slice(0, 1).toUpperCase()}</span>}<div><p className="eyebrow">Owner details</p><h2>{profile.fullName || user?.email}</h2><p>{user?.email}</p><p>{profile.phone || 'Phone number not added'}</p></div></div>
           <div className="owner-profile-actions"><button className="button button-small" onClick={() => setProfileEditing((value) => !value)}>Edit profile</button><button className="button button-small" onClick={startCreateBusiness}>Create Business</button></div>
           {profileEditing && <form className="profile-edit-form" onSubmit={saveProfile}><label><span className="required-label">Full name</span><input required minLength="2" value={profile.fullName} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} /></label><label>Phone number<input type="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></label><label>Profile photo URL<input type="url" value={profile.avatarUrl} onChange={(e) => setProfile({ ...profile, avatarUrl: e.target.value })} /></label><button className="button button-small">Save profile</button></form>}
+          {profileEditing && <ProfilePassword />}
         </section>}
         <section className="directory-list" id={!directory ? 'owner-businesses' : undefined}><h2>{directory ? 'All businesses' : 'Your businesses'}</h2>{directory && <form className="business-search" onSubmit={submitDirectorySearch}><input aria-label="Search businesses" placeholder="Search by name, category, or district" value={searchText} onChange={(event) => setSearchText(event.target.value)} /><button className="button">Search business</button></form>}
           {directory && loading && <p role="status">Loading businesses…</p>}
