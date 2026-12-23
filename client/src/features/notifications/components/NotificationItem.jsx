@@ -13,6 +13,14 @@ export default function NotificationItem({ notification, act, onClose }) {
         <small>{timeAgo(notification.created_at)}</small>
       </div>
       <div className="notification-actions">
+        {notification.type === 'shop_order' && (
+          <Link onClick={onClose} to={notification.data?.businessId
+            ? `/payments?view=business&businessId=${notification.data.businessId}`
+            : '/payments?view=business'}>Business orders</Link>
+        )}
+        {notification.type === 'payment' && notification.data?.paymentId && (
+          <Link onClick={onClose} to={`/payments/${notification.data.paymentId}/invoice`}>View invoice</Link>
+        )}
         {notification.type === 'business_verification' && notification.data?.businessId && (
           <Link onClick={onClose} to={notification.data.action === 'verify'
             ? `/businesses/${notification.data.businessId}` : `/verification/${notification.data.businessId}`}>

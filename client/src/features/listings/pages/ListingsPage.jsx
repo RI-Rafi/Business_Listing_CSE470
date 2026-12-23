@@ -289,6 +289,7 @@ export default function ListingsPage({ directory = false, user }) {
       {!directory && (
         <div className="owner-tabs">
           <button type="button" className="category-tab" aria-pressed={activeTab === 'listings'} onClick={() => setActiveTab('listings')}>Profile</button>
+          <Link className="category-tab" to="/payments">Order history</Link>
           <button type="button" className="category-tab" aria-pressed={activeTab === 'deals'} onClick={() => setActiveTab('deals')}>My Deals</button>
           <button type="button" className="category-tab" aria-pressed={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')}>Dashboard</button>
         </div>
@@ -323,6 +324,7 @@ export default function ListingsPage({ directory = false, user }) {
                 <div className="owner-shop-actions">
                   <Link className="category-tab" to={`/businesses/${item.id}`} state={{ source: 'owner_workspace' }} onClick={() => trackShopClick(item.id, 'owner_workspace')}>View virtual shop</Link>
                   <Link className="category-tab" to={`/owner/dashboard?businessId=${item.id}`}>Dashboard</Link>
+                  <Link className="category-tab" to={`/payments?view=business&businessId=${item.id}`}>Business orders</Link>
                   {!item.is_verified && <Link className="category-tab" to={`/verification/${item.id}`}>{item.verification_pending ? 'View progress' : 'Verify Business'}</Link>}
                   {!item.verification_pending && <button type="button" className="category-tab" onClick={() => startEditBusiness(item)}>Edit profile</button>}
                 </div>

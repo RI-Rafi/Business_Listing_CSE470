@@ -6,9 +6,12 @@ import { validate } from '../../middleware/validate.middleware.js';
 import { featureRequestsChanged } from '../notifications/notification.events.js';
 import { withNotificationTransaction } from '../notifications/notification.service.js';
 import { requireMainAdmin } from './main-admin.js';
+import { adminTransactions } from '../payments/payments.routes.js';
 
 const router = Router();
-router.use(requireAuth, requireMainAdmin);
+router.use(requireAuth);
+router.get('/transactions', adminTransactions);
+router.use(requireMainAdmin);
 
 // Removing from the directory must also work for shops with protected order history.
 router.patch('/businesses/:id/suspend', validate(z.object({ params: z.object({ id: z.guid() }) })), async (req, res) => {

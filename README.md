@@ -27,6 +27,40 @@ Create an owner account at `/register`, then sign in to open `/listings`. The li
 
 The supplied Neon connection is stored only in the ignored `server/.env`. For another machine, copy `server/.env.example` to `server/.env`, then set `DATABASE_URL` and a strong `JWT_SECRET`.
 
+## Payments
+
+Run `npm run db:migrate` to install migrations 018 and 019, then `npm run dev`. The local demo requires no payment account or SDK.
+
+### Shopping and order history
+
+1. Sign in and open another owner's shop. Select **Add to cart** on one or more products. **Request** still sends a separate request to the owner without placing an order.
+2. Open **Cart** to change quantities or remove items. Each account has its own cart in this browser. Each shop has its own checkout, delivery fee and invoice. Other shops' items stay in the cart.
+3. Enter a phone number and delivery address at checkout. Two ৳50 items cost ৳100 plus a ৳2 service charge and one ৳60 delivery fee, for a total of ৳162. The service charge applies to the merchandise only.
+4. Choose cash or **SSLCommerz · Sandbox**. Without gateway credentials in development, selecting the latter opens a local simulator. Pick bKash, Nagad, Visa or Mastercard and choose **Continue to demo**. Simulated success creates a real order record, deducts inventory and sends notifications. It is labeled **Simulated** and transfers no money. Failure or cancellation keeps the items in the cart. Use test shops and data for demos.
+5. Open **Profile → Order history → Personal orders** to see purchases, shop names, order status and printable invoices. Under **Business orders**, the filter starts at **All businesses**. Select a business to narrow the list. The **Business orders** button on an individual shop opens only that shop’s history.
+6. After delivery, only the shop owner can mark an order delivered. For cash orders, confirm only after collecting cash. This marks the payment paid and notifies the customer. A demo stays simulated. Admins can open **Admin transactions** to see all attempts.
+
+### Optional SSLCommerz sandbox
+
+1. [Register a free test store](https://developer.sslcommerz.com/registration/). Add its `SSLCOMMERZ_STORE_ID` and `SSLCOMMERZ_STORE_PASSWORD` to the existing ignored `server/.env`. Keep `SSLCOMMERZ_IS_SANDBOX=true`. Setting it to false disables online payments. This project never uses the live gateway.
+2. Set `SERVER_PUBLIC_URL` to an HTTPS address that reaches the Express server on port 5000, with no `/api` suffix. For a temporary demo with [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), run `cloudflared tunnel --url http://localhost:5000` and use the printed HTTPS URL. This makes the API reachable over the internet. Use a test database and stop the tunnel after the demo.
+3. Keep `CLIENT_URL=http://localhost:5173` when using the same computer for checkout. Restart the API after changing `.env`. Use test contact details and the [official sandbox payment options](https://sandbox.sslcommerz.com/docs). Totals must be between ৳10 and ৳500,000 for online checkout.
+
+### Code walkthrough
+
+- **Change the fees** in `server/src/modules/payments/constants.js` using `SERVICE_CHARGE_RATE` and `DELIVERY_FEE`. Both preview and checkout call `calculateTotals`. Invoices use the stored amounts, so earlier totals stay intact.
+- **Follow an order** in `payments.service.js`. The API reads product prices from PostgreSQL, verifies all items belong to one shop and records a transaction. A new checkout after a failure creates a fresh order and attempt. No stock is deducted for failed, cancelled or unverified gateway payments.
+- **Check a payment** in `sslcommerz.js`. The success callback and server notification (IPN) both use the [order validation API](https://sandbox.sslcommerz.com/doc/v4/order-validation.html). Only a matching validation can change the transaction to paid. A conditional database update ensures stock and notifications are processed once. If another sale used the last unit during online payment, the paid order stays pending for the shop to resolve and both parties are alerted.
+- **Change the screens** in `client/src/features/payments`. Checkout and the printable invoice share `PaymentSummary.jsx`.
+
+To test both methods without a gateway account, run the following in PowerShell from the project root. The integration test uses temporary PostgreSQL tables, rolls back all test rows and simulates gateway responses.
+
+```powershell
+$env:PAYMENT_TEST_DB = '1'
+npm.cmd test
+Remove-Item Env:PAYMENT_TEST_DB
+```
+
 ## Business photo previews
 
 Run `npm run db:migrate` when updating an existing installation. Migration 014 adds a WebP preview column. The migration command fills missing previews for existing uploads and keeps the original photos. New uploads get a preview when saved. Published shops use versioned image URLs with a one-day browser cache. Private previews travel with the authorized shop response.

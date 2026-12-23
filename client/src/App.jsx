@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from './api/http.js';
 import { ChatProvider } from './context/ChatContext.jsx';
+import { CartLink, CartProvider } from './features/payments/Cart.jsx';
 import FeatureRequestsTab from './features/feature-requests/FeatureRequestsTab.jsx';
 import { VerificationTab } from './features/verification/VerificationStatus.jsx';
 
@@ -29,6 +30,10 @@ const VerificationQueue = lazy(() => import('./features/verification/Verificatio
 const AssistantPage = lazy(() => import('./features/assistant/pages/AssistantPage.jsx'));
 const RemindersPage = lazy(() => import('./features/reminders/pages/RemindersPage.jsx'));
 const OwnerDashboardPage = lazy(() => import('./features/dashboard/pages/OwnerDashboardPage.jsx'));
+const CheckoutPage = lazy(() => import('./features/payments/CheckoutPage.jsx'));
+const CartPage = lazy(() => import('./features/payments/CartPage.jsx'));
+const PaymentHistory = lazy(() => import('./features/payments/PaymentHistory.jsx'));
+const PaymentDetail = lazy(() => import('./features/payments/PaymentDetail.jsx'));
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -90,6 +95,7 @@ function Layout({ user, onSignOut, featureRevision, refreshFeatures, children })
               <Link to="/bookmarks">Bookmarks</Link>
               <Link to="/deals">Deals</Link>
               <Link to="/reminders">Reminders</Link>
+              <Link to="/payments">Orders</Link>
               <button className="nav-signout" onClick={onSignOut}>Sign out</button>
             </>}
           </div>
@@ -97,6 +103,7 @@ function Layout({ user, onSignOut, featureRevision, refreshFeatures, children })
             <>
               {user.isMainAdmin && <FeatureRequestsTab revision={featureRevision} />}
               {user.isMainAdmin && <VerificationTab />}
+              <CartLink />
               <Link className="button button-small" to="/listings">Profile</Link>
               <Suspense fallback={null}><NotificationBell user={user} onFeatureChange={user.isMainAdmin ? refreshFeatures : null} /></Suspense>
             </>
@@ -129,6 +136,11 @@ export default function App() {
   const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
   const appLocation = useLocation();
+  const paymentPage = page => (
+    <ProtectedFeature user={user} loading={loading} from={appLocation.pathname + appLocation.search}>
+      {page}
+    </ProtectedFeature>
+  );
   const [featureRevision, setFeatureRevision] = useState(0);
   const refreshFeatures = useCallback(() => setFeatureRevision(value => value + 1), []);
 
@@ -166,6 +178,7 @@ export default function App() {
 
   return (
     <ChatProvider user={user}>
+      <CartProvider key={user?.id} user={user}>
       <Layout user={user} onSignOut={signOut} featureRevision={featureRevision} refreshFeatures={refreshFeatures}>
         <ScrollToTop />
         {sessionError ? <section className="session-error" role="alert">
@@ -203,6 +216,13 @@ export default function App() {
           <Route path="/trending" element={<TrendingPage />} />
           <Route path="/assistant" element={<AssistantPage user={user} />} />
           <Route path="/reminders" element={<ProtectedFeature user={user} loading={loading} from="/reminders"><RemindersPage /></ProtectedFeature>} />
+          <Route path="/cart" element={paymentPage(<CartPage />)} />
+          <Route path="/cart/:businessId/checkout" element={paymentPage(<CheckoutPage key={appLocation.pathname} user={user} />)} />
+          <Route path="/checkout/:productId" element={<Navigate to="/cart" replace />} />
+          <Route path="/payments" element={paymentPage(<PaymentHistory key={appLocation.search} user={user} />)} />
+          <Route path="/admin/transactions" element={paymentPage(user?.role === 'admin' ? <PaymentHistory key="admin" user={user} admin /> : <Navigate to="/payments" replace />)} />
+          <Route path="/payments/:id/invoice" element={paymentPage(<PaymentDetail key={appLocation.pathname} />)} />
+          <Route path="/payment/:result" element={paymentPage(<PaymentDetail key={appLocation.search} />)} />
 
           {/* SAF-1: Map Search */}
           <Route path="/map" element={<MapPage />} />
@@ -219,6 +239,7 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes></Suspense>}
       </Layout>
+      </CartProvider>
     </ChatProvider>
   );
 }

@@ -98,12 +98,12 @@ export async function fetchOwnerDashboard({
        ),
        daily_orders AS (
          SELECT o.created_at::date AS day,
-                COUNT(*)::int AS orders_count,
+                COUNT(DISTINCT o.id)::int AS orders_count,
                 COALESCE(SUM(oi.quantity), 0)::int AS order_units
          FROM orders o
          LEFT JOIN order_items oi ON oi.order_id = o.id
          WHERE o.business_id = ANY($1::uuid[])
-           AND o.status <> 'cancelled'
+           AND o.status NOT IN ('cancelled', 'pending')
            AND o.created_at::date >= CURRENT_DATE - ($2::int - 1)
          GROUP BY o.created_at::date
        ),
@@ -205,8 +205,8 @@ export async function fetchOwnerDashboard({
        ),
        ord_stats AS (
          SELECT oi.product_id,
-                COUNT(DISTINCT o.id) FILTER (WHERE o.status <> 'cancelled')::int AS order_count,
-                COALESCE(SUM(oi.quantity) FILTER (WHERE o.status <> 'cancelled'), 0)::int AS ordered_units
+                COUNT(DISTINCT o.id) FILTER (WHERE o.status NOT IN ('cancelled', 'pending'))::int AS order_count,
+                COALESCE(SUM(oi.quantity) FILTER (WHERE o.status NOT IN ('cancelled', 'pending')), 0)::int AS ordered_units
          FROM order_items oi
          JOIN orders o ON o.id = oi.order_id
          WHERE o.business_id = ANY($1::uuid[])
