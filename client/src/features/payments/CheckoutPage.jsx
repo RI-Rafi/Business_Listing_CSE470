@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiRequest } from '../../api/http.js';
 import { useCart } from './Cart.jsx';
+import { ContactFields, DemoMethods } from './PaymentFields.jsx';
 import PaymentSummary, { money } from './PaymentSummary.jsx';
 
 export default function CheckoutPage({ user }) {
@@ -77,20 +78,7 @@ export default function CheckoutPage({ user }) {
         <div className="payment-panel">
           <h2>Delivery details</h2>
           <p className="payment-muted">{user.fullName} · {user.email}</p>
-          <div className="delivery-fields">
-            <label>Phone number
-              <input required name="phone" type="tel" autoComplete="tel" defaultValue={user.phone}
-                maxLength="20" pattern="[+]?[0-9](?:[ \-]?[0-9]){6,14}" placeholder="01XXXXXXXXX"
-                title="Enter a phone number with 7 to 15 digits." />
-            </label>
-            <label>Street address
-              <input required name="address" autoComplete="street-address" minLength="3" maxLength="100" placeholder="House, road and area" />
-            </label>
-            <div>
-              <label>City<input required name="city" autoComplete="address-level2" minLength="2" maxLength="50" /></label>
-              <label>Postcode<input required name="postcode" autoComplete="postal-code" inputMode="numeric" pattern="[0-9]{4}" maxLength="4" placeholder="4 digits" /></label>
-            </div>
-          </div>
+          <ContactFields phone={user.phone} />
           <fieldset className="payment-methods">
             <legend>Payment method</legend>
             <label>
@@ -106,13 +94,7 @@ export default function CheckoutPage({ user }) {
               </span>
             </label>
           </fieldset>
-          {method === 'demo' && <div className="demo-methods">
-            <strong>Choose a test payment method</strong>
-            <div>{['bKash', 'Nagad', 'Visa', 'Mastercard'].map(name =>
-              <button type="button" key={name} aria-pressed={channel === name} onClick={() => setChannel(name)}>{name}</button>
-            )}</div>
-            <small>Continue to simulate a successful, failed or cancelled payment. No card number or PIN is needed.</small>
-          </div>}
+          {method === 'demo' && <DemoMethods channel={channel} setChannel={setChannel} />}
         </div>
         <aside className="payment-panel checkout-summary">
           <h2>Order summary</h2>

@@ -24,6 +24,7 @@ const OwnerDealsPage = lazy(() => import('./features/deals/pages/OwnerDealsPage.
 const TrashPage = lazy(() => import('./features/notifications/pages/TrashPage.jsx'));
 const NotificationBell = lazy(() => import('./features/notifications/components/NotificationBell.jsx'));
 const ServiceHistoryPage = lazy(() => import('./features/services/pages/ServiceHistoryPage.jsx'));
+const SalaryHistoryPage = lazy(() => import('./features/services/pages/SalaryHistoryPage.jsx'));
 const MyServicesPage = lazy(() => import('./features/services/pages/MyServicesPage.jsx'));
 const FeatureRequestsPage = lazy(() => import('./features/feature-requests/FeatureRequestsPage.jsx'));
 const VerificationPage = lazy(() => import('./features/verification/VerificationPage.jsx'));
@@ -193,6 +194,7 @@ export default function App() {
           <Route path="/register" element={<AuthPage onAuthenticated={authenticated} register />} />
           <Route path="/listings" element={<ProtectedListings user={user} loading={loading} />} />
           <Route path="/services/history" element={protectedPage(<ServiceHistoryPage key="mine" />)} />
+          <Route path="/services/salary-history" element={protectedPage(<SalaryHistoryPage key={user?.id} />)} />
           <Route path="/businesses/:businessId/employees" element={protectedPage(<ServiceHistoryPage key={appLocation.pathname} />)} />
           <Route path="/experience/:id" element={<ServiceHistoryPage key={appLocation.pathname} />} />
           <Route path="/services" element={<ProtectedFeature user={user} loading={loading} from="/services"><MyServicesPage /></ProtectedFeature>} />

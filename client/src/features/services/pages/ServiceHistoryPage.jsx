@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../../api/http.js';
 import WorkMonths, { dayLabel, elapsed, taka, timeLabel } from '../components/WorkMonths.jsx';
 import ExperienceCard from '../components/ExperienceCard.jsx';
+import HourlyRateInput from '../components/HourlyRateInput.jsx';
 
 function CurrentWork({ person }) {
   if (!person.id) return <p>Former assignment</p>;
@@ -74,15 +75,14 @@ function Salary({ person, onSaved }) {
     <span>{person.role} · {person.email}</span>
     <CurrentWork person={person} />
     {person.id && <form onSubmit={save}>
-      <label>Base rate (৳ / hour)
-        <input type="number" min="0" step="0.01" max="9999999999.99" required value={rate}
-          disabled={Boolean(active) || saving} onChange={event => { setRate(event.target.value); setMessage(''); }} />
-      </label>
+      <HourlyRateInput value={rate} disabled={Boolean(active) || saving}
+        onChange={value => { setRate(value); setMessage(''); }} />
       {active ? <small>Finish the current work period before changing the rate.</small> :
         <button className="category-tab" disabled={saving}>Save rate</button>}
       {message && <small role="status">{message}</small>}
+      {!active && <small>Rate changes apply to future work only.</small>}
     </form>}
-    <WorkMonths person={person} owner />
+    <WorkMonths person={person} owner onSaved={onSaved} />
   </section>;
 }
 
@@ -116,6 +116,9 @@ function Employees({ result, businessId, refresh }) {
 
 export default function ServiceHistoryPage() {
   const { businessId, id } = useParams();
+  const location = useLocation();
+  // A new receipt can arrive while the worker already has this page open.
+  const receiptVisit = location.hash.startsWith('#salary-') ? location.key : '';
   const path = businessId ? '/businesses/' + businessId + '/employees'
     : id ? '/service-people/' + id + '/experience' : '/service-people/history';
   const [result, setResult] = useState(null);
@@ -128,7 +131,7 @@ export default function ServiceHistoryPage() {
       .then(data => { if (!controller.signal.aborted) setResult(data); })
       .catch(err => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
-  }, [path, revision]);
+  }, [path, revision, receiptVisit]);
   if (error) return <section className="work-page"><p role="alert">{error}</p><Link to="/">Home</Link></section>;
   if (!result) return <p className="work-page" role="status">Loading service history…</p>;
   if (id) return <section className="work-page public-experience">

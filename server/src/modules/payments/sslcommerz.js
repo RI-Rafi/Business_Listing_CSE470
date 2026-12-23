@@ -31,15 +31,26 @@ async function request(url, options) {
   return response.json();
 }
 
-export async function startPayment(payment, cart, delivery) {
-  const name = payment.customer_name.slice(0, 50);
-  const { address, city, postcode, phone } = delivery;
-  const quantity = cart.items.reduce((sum, item) => sum + item.quantity, 0);
+async function openGateway(payment, callbackUrl, details) {
   const body = new URLSearchParams({
     ...credentials,
     tran_id: payment.gateway_tran_id, total_amount: payment.total, currency: payment.currency,
-    success_url: callbacks + '/success', fail_url: callbacks + '/fail',
-    cancel_url: callbacks + '/cancel', ipn_url: callbacks + '/ipn',
+    success_url: callbackUrl + '/success', fail_url: callbackUrl + '/fail',
+    cancel_url: callbackUrl + '/cancel', ipn_url: callbackUrl + '/ipn',
+    ...details,
+  });
+  const result = await request(sandbox + '/gwprocess/v4/api.php', { method: 'POST', body });
+  if (result.status !== 'SUCCESS' || new URL(result.GatewayPageURL).origin !== sandbox) {
+    throw new Error('Could not start SSLCommerz checkout.');
+  }
+  return result.GatewayPageURL;
+}
+
+export function startPayment(payment, cart, delivery) {
+  const name = payment.customer_name.slice(0, 50);
+  const { address, city, postcode, phone } = delivery;
+  const quantity = cart.items.reduce((sum, item) => sum + item.quantity, 0);
+  return openGateway(payment, callbacks, {
     cus_name: name, cus_email: cart.email, cus_phone: phone,
     cus_add1: address.slice(0, 50), cus_add2: address.slice(50), cus_city: city,
     cus_postcode: postcode, cus_country: 'Bangladesh',
@@ -50,11 +61,18 @@ export async function startPayment(payment, cart, delivery) {
     product_category: cart.category.slice(0, 50),
     product_profile: 'physical-goods',
   });
-  const result = await request(sandbox + '/gwprocess/v4/api.php', { method: 'POST', body });
-  if (result.status !== 'SUCCESS' || new URL(result.GatewayPageURL).origin !== sandbox) {
-    throw new Error('Could not start SSLCommerz checkout.');
-  }
-  return result.GatewayPageURL;
+}
+
+// A sandbox checkout tests the owner's payment. It cannot disburse wages.
+export function startSalaryPayment(payment, owner, billing) {
+  return openGateway(payment, callbacks + '/salary', {
+    cus_name: owner.full_name.slice(0, 50), cus_email: owner.email, cus_phone: billing.phone,
+    cus_add1: billing.address.slice(0, 50), cus_add2: billing.address.slice(50),
+    cus_city: billing.city, cus_postcode: billing.postcode, cus_country: 'Bangladesh',
+    shipping_method: 'NO', num_of_item: 1, emi_option: 0,
+    product_name: 'Salary simulation ' + payment.work_month,
+    product_category: 'Services', product_profile: 'non-physical-goods',
+  });
 }
 
 export function matchesPayment(result, payment, valId) {

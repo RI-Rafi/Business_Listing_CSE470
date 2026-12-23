@@ -1,5 +1,6 @@
 import { query } from '../../config/database.js';
 import { localDate, workReport } from './work-report.js';
+import { paymentHistory, salaryBalance } from './salary.js';
 
 // The shop and My Services refresh timers too. A history visit must also
 // finish expired work, even if neither screen has been open since the job.
@@ -85,6 +86,7 @@ async function records(id, owner) {
        FROM service_person_work_sessions
       WHERE ${owner ? 'business_id' : 'service_person_user_id'}=$1 ORDER BY started_at DESC`, [id],
   );
+  const payments = await paymentHistory(id, owner);
   return people.map(person => {
     const now = person.as_of;
     const work = sessions.filter(row => row.service_person_user_id === person.user_id && row.business_id === person.business_id);
@@ -100,7 +102,13 @@ async function records(id, owner) {
         hourly_wage: person.hourly_wage,
       });
     }
-    return { ...person, role, finishedSeconds, ...workReport(work, now, owner) };
+    const receipts = payments.filter(p => p.worker_id === person.user_id && p.business_id === person.business_id);
+    const report = workReport(work, now, owner, receipts.map(p => p.work_month));
+    for (const month of report.months) {
+      month.payments = receipts.filter(p => p.work_month === month.key);
+      if (owner) month.salary = salaryBalance(month.completedPay, month.payments);
+    }
+    return { ...person, role, finishedSeconds, ...report };
   });
 }
 

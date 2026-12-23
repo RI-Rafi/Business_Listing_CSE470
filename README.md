@@ -29,9 +29,9 @@ The supplied Neon connection is stored only in the ignored `server/.env`. For an
 
 ## Service history and salary
 
-Run `npm run db:migrate` to apply `020_service_history.sql`. This feature needs no paid services. It calculates salary in BDT. It does not transfer money.
+Run `npm run db:migrate` to apply `020_service_history.sql`, `021_salary_payments.sql` and `022_salary_demos.sql`. The app calculates wages in BDT, records cash payments and supports free online simulations.
 
-1. **Owner** — Open **Profile → Edit profile** on the business card. Set the service seat limit, then invite an account by email, choose a seat and enter the hourly rate. A new business can also set a rate with its first invitation.
+1. **Owner** — Open **Profile → Edit profile** on the business card. Set the service seat limit and click **Save settings**. Enter another registered account’s email, choose a free seat, enter the hourly rate and send the invitation.
 2. **Employee** — Accept the invitation in **Services** or through notifications. Use **Clock in at store** or **Selling products** to record work. Use **Clock out** for a break or when leaving, even if the browser will be closed. Availability alone is unpaid.
 3. **Bookings** — Accept a booking and press **Customer present** to start the timer. Press **Completed** or let it expire. The customer timer pauses any store or sales clock and that clock resumes at completion. Only one business can count a person's time at once.
 4. **Profile → Service history** shows assignments, work hours and daily entries. Each assignment starts private. Turning on its public history adds a link at the shop showing completed service dates and durations, plus total experience. Pay, phone numbers, customer identities and precise shift times are excluded. Switch off sharing to disable the link. A downloaded PNG stays with whoever received it.
@@ -42,7 +42,16 @@ Run `npm run db:migrate` to apply `020_service_history.sql`. This feature needs 
 
 The database records a single time period for each activity and saves the rate with it. `server/src/modules/service-people/work-report.js` splits time at midnight in Dhaka. Daily pay is the sum of each period's hourly rate multiplied by its worked seconds divided by 3,600, rounded once to the nearest poisha. Monthly pay is the sum of daily pay. Earlier records use the minutes and rate already saved. For example, 45 minutes at the store plus 15 minutes serving a customer at ৳120 per hour earns ৳120.
 
-The integration test uses temporary tables and rolls back its example shifts. Set `$env:SERVICE_HISTORY_TEST_DB='1'` before running `npm.cmd test` to include it.
+### Paying a worker
+
+Open **See employee records**, choose the worker and month, then click **Pay salary**. The owner can pay the full outstanding amount for completed work. An ongoing shift appears in the monthly estimate and becomes payable after clock-out. Later work in the same month creates a new balance. Salary has no delivery fee or shopping service charge.
+
+- **Simulate salary** lets the business owner demonstrate checkout for an accepted worker, even with zero hours or wages. In local demo mode, edit **Demo earnings** (defaults to ৳500), pick a test channel or cash, and choose **Simulate success**. The worker receives an in-app notification and a printable demo receipt. Repeat as needed. The API stores examples separately in `salary_demos`, leaving actual hours, wages and payments unchanged.
+- **Cash salary** records money already handed to the worker. Confirm the amount before recording it. Only this option reduces the amount owed.
+- **SSLCommerz · Sandbox** shares the checkout settings below. In local demo mode choose bKash, Nagad, Visa or Mastercard and simulate success, failure or cancellation. A successful test covers those hours once. Both online modes leave actual cash due and transfer no funds.
+- **Profile → Salary history** shows your own cash payments and successful simulations across businesses, newest first. Filter by business or open a receipt to print it. Only recorded cash counts toward the total. Receipts also appear in **My service history** and the owner's employee records. The worker receives an in-app notification for cash payments and successful simulations. Rates, outstanding balances and failed attempts stay with the owner. Public experience cards never include salary data.
+
+`server/src/modules/service-people/salary.js` recalculates the balance from completed work and prior payments. `salary.routes.js` handles checkout and sandbox callbacks under `/api/payments/salary`. The integration test uses temporary tables, mocks the gateway and rolls back example shifts and payments. Set `$env:SERVICE_HISTORY_TEST_DB='1'` before running `npm.cmd test` to include it.
 
 ## Payments
 

@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import SalaryPayments from './SalaryPayments.jsx';
 import '../work.css';
 
 export function elapsed(seconds) {
@@ -11,22 +13,40 @@ export function elapsed(seconds) {
 export const taka = amount => '৳' + Number(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const dayLabel = date => new Date(date).toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'Asia/Dhaka' });
 export const timeLabel = date => new Date(date).toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka', hour12: true });
-const monthLabel = key => new Date(key + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Asia/Dhaka' });
+export const monthLabel = key => new Date(key + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Asia/Dhaka' });
 const tasks = { store: 'At the store', selling: 'Selling products' };
 
-export default function WorkMonths({ person, owner = false }) {
+export default function WorkMonths({ person, owner = false, onSaved }) {
+  const location = useLocation();
   const [selected, setSelected] = useState('');
+  const anchor = owner ? 'salary' : 'salary-' + person.business_id;
+  function chooseMonth(key) {
+    setSelected(key);
+    if (owner) requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ block: 'nearest' }));
+  }
+  useEffect(() => {
+    if (location.hash !== '#' + anchor) return;
+    setSelected(new URLSearchParams(location.search).get('month'));
+    const frame = requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, [location, anchor]);
   const month = person.months.find(m => m.key === selected) || person.months[0];
   return <div className="work-log">
     <div className="work-months" role="group" aria-label="Choose month">
       {person.months.map((item, index) =>
-        <button key={item.key} type="button" aria-pressed={month === item} onClick={() => setSelected(item.key)}>
+        <button key={item.key} type="button" aria-pressed={month === item} onClick={() => chooseMonth(item.key)}>
           <small>{index ? index === 1 ? 'Previous month' : 'Earlier' : 'This month'}</small>
           <strong>{monthLabel(item.key)}</strong>
           {owner && <b>{taka(item.pay / 100)}</b>}
+          {owner && item.completedPay > 0 && <span>{item.salary.due
+            ? taka(item.salary.due / 100) + ' due' : 'Paid in full'}</span>}
           <span>{item.days.length} {item.days.length === 1 ? 'day' : 'days'} · {elapsed(item.seconds)}</span>
         </button>
       )}
+    </div>
+    <div id={anchor} className="salary-anchor">
+      <SalaryPayments key={month.key} month={month} period={monthLabel(month.key)}
+        person={person} onSaved={onSaved} />
     </div>
     <h3>{monthLabel(month.key)} · Daily record</h3>
     {!month.days.length && <p>No work recorded this month.</p>}

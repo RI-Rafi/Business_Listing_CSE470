@@ -6,8 +6,11 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { acceptPayment, closeAttempt, completeOrder, createOrder, quote } from './payments.service.js';
 import { startPayment } from './sslcommerz.js';
+import { contactFields, demoPayment } from './payment-fields.js';
+import salaryRouter from '../service-people/salary.routes.js';
 
 const router = Router();
+router.use('/salary', salaryRouter);
 const quantity = z.number().int().positive().max(2147483647);
 const item = z.object({ productId: z.guid(), quantity });
 const fulfillment = z.literal('delivery').optional();
@@ -17,15 +20,9 @@ const cart = z.object({
 });
 const checkout = cart.extend({
   method: z.enum(['cod', 'sslcommerz', 'demo']),
-  phone: z.string().trim().max(20).regex(/^\+?\d(?:[ -]?\d){6,14}$/),
-  address: z.string().trim().min(3).max(100),
-  city: z.string().trim().min(2).max(50),
-  postcode: z.string().trim().regex(/^\d{4}$/),
+  ...contactFields,
   expectedTotal: z.string().optional(),
-  demo: z.object({
-    channel: z.enum(['bKash', 'Nagad', 'Visa', 'Mastercard']),
-    outcome: z.enum(['simulated', 'failed', 'cancelled']),
-  }).optional(),
+  demo: demoPayment.optional(),
 }).refine(input => (input.method === 'demo') === Boolean(input.demo));
 
 // Accept the original one-product checkout request as a one-line cart.

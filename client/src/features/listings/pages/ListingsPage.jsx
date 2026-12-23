@@ -294,6 +294,7 @@ export default function ListingsPage({ directory = false, user }) {
           <button type="button" className="category-tab" aria-pressed={activeTab === 'listings'} onClick={() => setActiveTab('listings')}>Profile</button>
           <Link className="category-tab" to="/payments">Order history</Link>
           <Link className="category-tab" to="/services/history">Service history</Link>
+          <Link className="category-tab" to="/services/salary-history">Salary history</Link>
           <button type="button" className="category-tab" aria-pressed={activeTab === 'deals'} onClick={() => setActiveTab('deals')}>My Deals</button>
           <button type="button" className="category-tab" aria-pressed={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')}>Dashboard</button>
         </div>
@@ -373,7 +374,10 @@ export default function ListingsPage({ directory = false, user }) {
               <button type="button" className="category-tab" onClick={() => setEditing(false)}>Cancel</button>
             </div>
           </form>
-          <Suspense fallback={<p role="status">Loading staff…</p>}><ServicePeople key={business.id} businessId={business.id} category={business.category} isOwner canManage /></Suspense>
+          <Suspense fallback={<p role="status">Loading staff…</p>}>
+            <ServicePeople key={business.id} businessId={business.id} category={business.category}
+              ownerEmail={user.email} isOwner canManage />
+          </Suspense>
         </>}
         {!directory && (!business || creatingBusiness) ? (
           <form id="create-business-section" className="listing-form business-form create-business-form" onSubmit={createBusiness}>

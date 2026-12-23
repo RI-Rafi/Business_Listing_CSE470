@@ -38,6 +38,43 @@
 .work-salary form { background: var(--paper); border-radius: .75rem; padding: .9rem; }
 .work-salary label { font-weight: 650; }
 .work-salary input { padding: .55rem; width: 8rem; border-radius: .45rem; margin-left: .45rem; border: 1px solid var(--line); color: var(--ink); }
+.salary-anchor { scroll-margin-top: 6rem; }
+.salary-summary { background: #eef7fa; border: 1px solid #cee7ed; padding: 1rem; border-radius: .85rem; }
+.salary-summary h3 { margin: 0; }
+.salary-totals { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin: .75rem 0; font-variant-numeric: tabular-nums; }
+.salary-totals > div { flex: 1 1 7rem; }
+.salary-totals strong { font-size: 1.15rem; }
+.salary-totals > div:last-child strong { color: #135a75; }
+.salary-summary .work-actions { margin-bottom: 0; }
+.salary-summary .button[aria-describedby]:disabled { cursor: not-allowed; }
+#salary-unavailable { flex: 1 1 15rem; margin: 0; }
+.salary-result { margin: .8rem 0 0; font-weight: 600; }
+.salary-history { margin: 1.2rem 0 1.7rem; }
+.salary-inbox { max-width: 920px; }
+.salary-inbox .salary-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: .75rem; }
+.salary-inbox .salary-summary strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.salary-inbox .salary-payment { padding: 1rem 0; gap: .85rem; }
+.salary-inbox .salary-payment:last-child { border: 0; }
+.salary-inbox .order-filter select { max-width: min(100%, 18rem); }
+.salary-payment { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .8rem 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.salary-payment > div { flex: 1 1 12rem; }
+.salary-dialog { width: min(94%, 490px); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
+.salary-dialog::backdrop { background: #0f244d80; }
+.salary-dialog h2, .salary-dialog p { margin: 0 0 .5rem; }
+.salary-dialog small { display: block; color: #506782; margin-top: .2rem; }
+.salary-dialog .payment-total { margin: 1rem 0; }
+.salary-dialog .payment-methods { margin-top: 1rem; }
+.salary-demo-amount { background: var(--paper); padding: .8rem; border-radius: .75rem; gap: .25rem; }
+.salary-demo-amount input { background: white; font-weight: 650; }
+.salary-dialog .payment-methods label { padding: .75rem; }
+.salary-confirm { display: flex; align-items: start; gap: .5rem; cursor: pointer; }
+.salary-confirm input { margin-top: .35rem; }
+.salary-dialog .demo-actions { margin-top: 1.1rem; }
+@media print {
+  body:has(> .salary-receipt[open]) > :not(.salary-receipt[open]), .salary-receipt .work-actions { display: none !important; }
+  .salary-receipt[open] { position: static; margin: 0; width: 100%; }
+  .salary-receipt::backdrop { background: white; }
+}
 .work-day { border-bottom: 1px solid var(--line); }
 .work-day summary { cursor: pointer; padding: .9rem 0; font-size: .94rem; }
 .work-day summary span { font-weight: 700; }

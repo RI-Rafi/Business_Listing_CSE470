@@ -18,6 +18,9 @@ export default function NotificationItem({ notification, act, onClose }) {
             ? `/payments?view=business&businessId=${notification.data.businessId}`
             : '/payments?view=business'}>Business orders</Link>
         )}
+        {notification.type === 'salary_payment' && (
+          <Link onClick={onClose} to={`/services/history?month=${notification.data.month}#salary-${notification.data.businessId}`}>View salary receipt</Link>
+        )}
         {notification.type === 'payment' && notification.data?.paymentId && (
           <Link onClick={onClose} to={`/payments/${notification.data.paymentId}/invoice`}>View invoice</Link>
         )}

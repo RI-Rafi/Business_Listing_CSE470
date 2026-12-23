@@ -5,6 +5,8 @@ export function money(amount) {
 }
 
 export function methodLabel(payment) {
+  if (payment.custom_demo) return payment.demo_channel + ' · Demo amount';
+  if (payment.method === 'cash') return 'Cash salary';
   if (payment.method === 'demo') return payment.demo_channel + ' · Local demo';
   if (payment.method === 'sslcommerz') return 'SSLCommerz · Sandbox';
   return payment.fulfillment === 'pickup' ? 'Cash on pickup' : 'Cash on delivery';

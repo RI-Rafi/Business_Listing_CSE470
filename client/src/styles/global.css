@@ -195,6 +195,8 @@ h1 { font-size: clamp(2.8rem, 6vw, 6rem); letter-spacing: -.065em; line-height: 
 .service-break, .service-pending { background: #fff0dc; border-color: #efbd7b; }
 .service-person-config { background: #f8faff; border: 1px solid var(--line); border-radius: .8rem; display: grid; gap: .7rem; margin-top: .8rem; padding: 1rem; }
 .service-person-config label, .service-controls label { display: grid; gap: .3rem; }
+.service-person-config .button:disabled { cursor: not-allowed; }
+.service-person-config .form-success, .service-person-config .form-error { overflow-wrap: anywhere; }
 .service-seat-picker { border: 1px solid var(--line); border-radius: .7rem; display: grid; gap: .6rem; margin: 0; padding: .8rem; }
 .service-seat-picker > div { display: flex; flex-wrap: wrap; gap: .45rem; }
 .service-seat-picker button[aria-pressed="true"] { background: var(--blue); color: white; }

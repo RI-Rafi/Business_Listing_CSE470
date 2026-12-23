@@ -4,7 +4,7 @@ export const localDate = time => new Date(Number(new Date(time)) + dhakaOffset).
 
 // The owner sees pay. Personal history uses the same dates and durations
 // without the customer or pay fields. Pre-migration sessions kept whole minutes.
-export function workReport(sessions, now, owner = false) {
+export function workReport(sessions, now, owner = false, receiptMonths = []) {
   const today = localDate(now);
   const current = today.slice(0, 7);
   const previous = localDate(Date.parse(current + '-01') - dayMs).slice(0, 7);
@@ -14,12 +14,14 @@ export function workReport(sessions, now, owner = false) {
 
   function monthFor(key) {
     if (!months.has(key)) months.set(key, {
-      key, seconds: 0, days: [], ...(owner && { pay: 0 }),
+      key, seconds: 0, days: [], ...(owner && { pay: 0, completedPay: 0 }),
     });
     return months.get(key);
   }
   monthFor(current);
   monthFor(previous);
+  // Demo receipts can exist even when the worker has never clocked in.
+  receiptMonths.forEach(monthFor);
   const days = new Map();
   for (const row of sessions) {
     let start = new Date(row.started_at).getTime();
@@ -42,7 +44,7 @@ export function workReport(sessions, now, owner = false) {
         kind: row.work_type, role: row.service_name, seconds: span,
         start: new Date(start), end: remaining > span ? new Date(midnight) : row.ended_at,
         acceptedAt: row.booking_accepted_at, active: Boolean(row.active && remaining === span),
-        ...(owner && { rate: row.hourly_wage, customer: row.customer_name }),
+        ...(owner && { rate: row.hourly_wage, customer: row.customer_name, completed: !row.active }),
       });
       remaining -= span;
       start = midnight;
@@ -54,9 +56,10 @@ export function workReport(sessions, now, owner = false) {
       month.seconds += day.seconds;
       if (owner) {
         // Rate in poisha per hour. Round once per day, then sum the daily amounts.
-        const weighted = day.entries.reduce((sum, e) => sum + Math.round(Number(e.rate) * 100) * e.seconds, 0);
-        day.pay = Math.round(weighted / 3600);
+        const weighted = (sum, e) => sum + Math.round(Number(e.rate) * 100) * e.seconds;
+        day.pay = Math.round(day.entries.reduce(weighted, 0) / 3600);
         month.pay += day.pay;
+        month.completedPay += Math.round(day.entries.filter(e => e.completed).reduce(weighted, 0) / 3600);
       }
     }
   }
